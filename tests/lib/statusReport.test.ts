@@ -5,6 +5,7 @@ import {
   roomHealth, worstRoomTier, roomHealthText,
   roomDailySeries, slotDailySeries, worldSlotReport, missionScope, tileScope,
   PROBLEM_STALE_HOURS, SLOT_CAUTION_HOURS,
+  escalationTier, ESCALATE_WARN_HOURS, ESCALATE_PROBLEM_HOURS,
   ROOM_WINDOW_HOURS, ROOM_CAUTION_PCT, ROOM_DANGER_PCT, ROOM_SAMPLE_RETENTION_HOURS,
   type ReportCandidate, type RoomHealth,
 } from '../../src/lib/statusReport';
@@ -392,6 +393,67 @@ describe('buildOfficialReport + markdown', () => {
     expect(rep.problems[0].players[0]).toMatchObject({
       handle: '@Zed', stalled: ['S1'], unstarted: ['S2'],
     });
+  });
+});
+
+describe('escalation (quietHours on problem players)', () => {
+  const active = (missions: Record<string, GMMission>, tiles: Record<string, Tile> = {}): ReportCandidate[] =>
+    run(missions, tiles).filter(c => c.bucket === 'active');
+
+  it('thresholds sit at 6d (warning) and 8d (problem); unknown never escalates', () => {
+    expect(ESCALATE_WARN_HOURS).toBe(144);
+    expect(ESCALATE_PROBLEM_HOURS).toBe(192);
+    expect(escalationTier(undefined)).toBeNull();
+    expect(escalationTier(143)).toBeNull();
+    expect(escalationTier(144)).toBe('warning');
+    expect(escalationTier(191)).toBe('warning');
+    expect(escalationTier(192)).toBe('problem');
+  });
+
+  it('stamps the LONGEST quiet period across a player\'s problem slots', () => {
+    const rep = buildOfficialReport(active({
+      m1: mission({ linkedAt: ago(300), participants: {
+        a: part('a', 'A', [slot({ name: 'S1', status: 'In-Progress', lastActivity: ago(80) }),
+                           slot({ name: 'S2', status: 'In-Progress', lastActivity: ago(150), lastChecked: ago(160) })]),
+      } }),
+    }), NOW);
+    expect(rep.problems[0].players[0].quietHours).toBe(150);
+  });
+
+  it('a self-report resets the clock — it counts as reporting in', () => {
+    const rep = buildOfficialReport(active({
+      m1: mission({ linkedAt: ago(300), participants: {
+        a: part('a', 'A', [slot({ name: 'S1', status: 'In-Progress', lastActivity: ago(250), lastReported: ago(90) })]),
+      } }),
+    }), NOW);
+    expect(rep.problems[0].players[0].quietHours).toBe(90);
+  });
+
+  it('ages a never-touched Unstarted slot from the room link (mission and tile)', () => {
+    const rep = buildOfficialReport(active(
+      { m1: mission({ label: 'M', linkedAt: ago(200), participants: { a: part('a', 'A', [slot({ status: 'Unstarted' })]) } }) },
+      { T1: tile({ name: 'T', linkedAt: ago(170), adventurers: { x: { owner: 'b', ownerName: 'B', slots: [slot({ status: 'Unstarted' })] } as unknown as Tile['adventurers'][string] } }) },
+    ), NOW);
+    const byName = Object.fromEntries(rep.problems.map(w => [w.name, w.players[0].quietHours]));
+    expect(byName).toEqual({ M: 200, T: 170 });
+    expect(escalationTier(byName.M)).toBe('problem');
+    expect(escalationTier(byName.T)).toBe('warning');
+  });
+
+  it('omits the field when nothing dates the silence (RTDB rejects undefined)', () => {
+    const rep = buildOfficialReport(active({
+      m1: mission({ createdAt: undefined as unknown as number, participants: { a: part('a', 'A', [slot({ status: 'Unstarted' })]) } }),
+    }), NOW);
+    expect(rep.problems[0].players[0]).not.toHaveProperty('quietHours');
+  });
+
+  it('leaves the player-facing ping wording untouched', () => {
+    const rep = buildOfficialReport(active({
+      m1: mission({ label: 'World1', linkedAt: ago(300), participants: {
+        a: part('a', 'A', [slot({ name: 'S1', status: 'In-Progress', lastActivity: ago(250) })]),
+      } }),
+    }), NOW);
+    expect(renderProblemsMarkdown(rep)).toBe('## Status Report\n### World1\n@Zed Status on ``S1``?');
   });
 });
 

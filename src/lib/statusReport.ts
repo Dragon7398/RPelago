@@ -48,6 +48,24 @@ export const RECENTLY_REPORTED_HOURS = 24; // reported within this long → "Rec
 // drift apart. Only the caution tier is new.
 export const SLOT_CAUTION_HOURS = 48;
 
+// Escalation on the stored report's excuse ledger: how long a PROBLEM player has
+// gone without starting their game or giving any sign of life. The player-facing
+// ping wording never changes — these only tell the host who has ignored enough
+// reminders to be chased harder. Measured in hours like every other threshold.
+export const ESCALATE_WARN_HOURS    = 144;  // 6d → ⚠
+export const ESCALATE_PROBLEM_HOURS = 192;  // 8d → ⛔
+
+export type EscalationTier = 'warning' | 'problem';
+
+/** The escalation tier for a quiet period, or null below the warning line.
+ *  Missing/undefined hours are unknown, never escalated (per `stale()`). */
+export function escalationTier(quietHours: number | null | undefined): EscalationTier | null {
+  if (quietHours == null) return null;
+  if (quietHours >= ESCALATE_PROBLEM_HOURS) return 'problem';
+  if (quietHours >= ESCALATE_WARN_HOURS)    return 'warning';
+  return null;
+}
+
 // ── Room-pace thresholds ─────────────────────────────────────────────────────
 // Room health asks a different question from every threshold above it: not "is
 // this PLAYER responding" but "is this ROOM going to finish". They are not the
@@ -85,6 +103,10 @@ export interface ReportSlotFinding {
    *  Report tab so the host reads the reason before deciding whether to excuse —
    *  it is exactly the evidence the trackers cannot see. */
   note?:    AdvStatusNote;
+  /** Problems only: whole hours since this slot last showed any sign of life —
+   *  or, for an Unstarted slot with no stamps at all, since the room went up.
+   *  Absent when neither is known. Feeds the excuse ledger's escalation icon. */
+  quietHours?: number;
 }
 
 export interface ReportPlayerFinding {
@@ -445,7 +467,12 @@ const handleFor = (playerId: string, fallbackName: string, players: Record<strin
 
 // Classify one owned slot against the full slot scope of its candidate. Returns
 // null when the slot is fine. Problem tier wins over warning when both apply.
-function classifySlot(s: AdvSlot, ownerId: string, all: ScopedSlot[], now: number): ReportSlotFinding | null {
+// `roomOrigin` is the world's elapsed-clock origin, used only to age an Unstarted
+// slot that has never carried a timestamp (the room link is an event we recorded,
+// as in `slotIdleTier`). It never affects which findings fire.
+function classifySlot(
+  s: AdvSlot, ownerId: string, all: ScopedSlot[], now: number, roomOrigin?: number | null,
+): ReportSlotFinding | null {
   const status = statusOf(s);
   const problems: { code: string; reason: string }[] = [];
   const warnings: { code: string; reason: string }[] = [];
@@ -522,7 +549,12 @@ function classifySlot(s: AdvSlot, ownerId: string, all: ScopedSlot[], now: numbe
   const pack = (list: { code: string; reason: string }[], tier: ReportTier): ReportSlotFinding =>
     ({ slotName, game, tier, reasons: list.map(x => x.reason), codes: list.map(x => x.code),
        ...(s.note ? { note: s.note } : {}) });
-  if (problems.length > 0) return pack(problems, 'problem');
+  if (problems.length > 0) {
+    const since = lastSignOfLife(s) ?? (status === 'Unstarted' ? roomOrigin ?? null : null);
+    const finding = pack(problems, 'problem');
+    if (since != null) finding.quietHours = Math.max(0, Math.floor((now - since) / HOUR));
+    return finding;
+  }
   if (warnings.length > 0) return pack(warnings, 'warning');
   return null;
 }
@@ -534,11 +566,12 @@ function playersFrom(
   nameFor: (ownerId: string) => string,
   players: Record<string, Player>,
   now: number,
+  roomOrigin: number | null = null,
 ): ReportPlayerFinding[] {
   const byPlayer = new Map<string, ReportSlotFinding[]>();
   for (const { ownerId, slot } of scope) {
     if (ownerId == null) continue; // public slots have no player to report
-    const finding = classifySlot(slot, ownerId, scope, now);
+    const finding = classifySlot(slot, ownerId, scope, now, roomOrigin);
     if (!finding) continue;
     const list = byPlayer.get(ownerId) ?? [];
     list.push(finding);
@@ -663,7 +696,8 @@ export function computeStatusReport(
   for (const [id, m] of Object.entries(missions ?? {})) {
     if (m.state !== 'inprogress') continue;
     const { scope, nameFor } = missionScope(m);
-    const playersList = playersFrom(scope, nameFor, players, now);
+    const origin = m.linkedAt ?? m.deployedAt ?? m.firstJoinAt ?? m.createdAt ?? null;
+    const playersList = playersFrom(scope, nameFor, players, now, origin);
     // A world with no player findings still earns a card when its ROOM is off the
     // pace — that combination (everybody individually responsive, the room barely
     // moving) is precisely what the slot checks cannot see, and dropping it here
@@ -671,7 +705,6 @@ export function computeStatusReport(
     const rooms = roomsOf([roomHealth(m.roomProgress, now, 1)]);
     if (playersList.length === 0 && !worstRoomTier(rooms)) continue;
 
-    const origin = m.linkedAt ?? m.deployedAt ?? m.firstJoinAt ?? m.createdAt ?? null;
     out.push({
       kind: 'mission', id, name: missionLabel(m),
       bucket: bucketFor(origin, m.lastReportAt ?? null, now),
@@ -684,7 +717,7 @@ export function computeStatusReport(
   for (const [coord, t] of Object.entries(tiles ?? {})) {
     if (t.state !== 'inprogress') continue;
     const { scope, nameFor } = tileScope(t);
-    const playersList = playersFrom(scope, nameFor, players, now);
+    const playersList = playersFrom(scope, nameFor, players, now, t.linkedAt ?? null);
     // Bifurcated tiles are two Archipelago rooms and therefore two readings; a
     // tile that never split simply has no second sample tree.
     const rooms = roomsOf([
@@ -733,10 +766,12 @@ export function buildOfficialReport(
     for (const p of c.players) {
       const stalled: string[]   = [];
       const unstarted: string[] = [];
+      let quietHours: number | null = null;
       for (const f of p.findings) {
         if (f.tier !== 'problem') continue;
         if (f.codes.includes('unstarted')) unstarted.push(f.slotName);
         if (f.codes.includes('stalled'))   stalled.push(f.slotName);
+        if (f.quietHours != null) quietHours = Math.max(quietHours ?? 0, f.quietHours);
       }
       if (!stalled.length && !unstarted.length) continue;
 
@@ -745,6 +780,10 @@ export function buildOfficialReport(
       const key    = excuseKey(c.kind, c.id, p.playerId);
       const reason = Object.prototype.hasOwnProperty.call(excuses, key) ? excuses[key] : null;
       const row: OfficialProblemPlayer = { playerId: p.playerId, handle: p.handle, stalled, unstarted };
+      // Frozen at run time — the escalation icon describes the player AS REPORTED,
+      // and a settled world's slots are gone by the time an old report is read.
+      // Conditional because RTDB rejects `undefined`.
+      if (quietHours != null) row.quietHours = quietHours;
       if (reason != null) {
         row.excused   = true;
         row.excusedAt = ts;
