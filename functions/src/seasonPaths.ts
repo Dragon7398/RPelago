@@ -28,8 +28,11 @@ export function secret(seasonId: string, sub = ''): string {
   return sub ? `${base}/${sub}` : base;
 }
 
-interface SeasonListEntry { label: string; shell: SeasonShell; status: Exclude<SeasonStatus, 'draft'>; casinoOpenTables?: number }
-interface DraftSeasonEntry { label: string; shell: SeasonShell; casinoOpenTables?: number }
+/** Mirrors `BoardId` in src/types/index.ts. */
+export type BoardId = 's1' | 's2';
+
+interface SeasonListEntry { label: string; shell: SeasonShell; status: Exclude<SeasonStatus, 'draft'>; board?: BoardId; casinoOpenTables?: number }
+interface DraftSeasonEntry { label: string; shell: SeasonShell; board?: BoardId; casinoOpenTables?: number }
 
 export interface SeasonConfig {
   adminId:          string;
@@ -54,6 +57,19 @@ export function seasonInfo(config: SeasonConfig, seasonId: string): { status: Se
   if (draft) return { status: 'draft', shell: draft.shell };
   return null;
 }
+
+/**
+ * The board a season plays on, or null for a season the config doesn't know.
+ * An entry with no `board` field is `s1` — every entry predating the field is
+ * an S1-geometry season. Mirrors the client's `resolveSeason`.
+ */
+export function seasonBoard(config: SeasonConfig, seasonId: string): BoardId | null {
+  const entry = config.seasonList?.[seasonId] ?? config.draftSeasons?.[seasonId];
+  return entry ? (entry.board ?? 's1') : null;
+}
+
+/** Mirrors `BOARD_SPECS[id].hasBoss` in src/lib/board.ts — change both. */
+export const BOARD_HAS_BOSS: Readonly<Record<BoardId, boolean>> = { s1: true, s2: false };
 
 /** True when the season is a draft — used to suppress profile writes. */
 export async function isDraftSeason(seasonId: string, db = getDatabase()): Promise<boolean> {

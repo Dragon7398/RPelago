@@ -187,6 +187,8 @@ Nine elemental orbs (`ALL_ORBS` in `constants.ts`): fire, water, earth, air, lig
 
 The boss starts with all eight of these traits applied. When an orb is written to `game/orbState/{orbId}`, the `onOrbAcquired` Cloud Function trigger removes the corresponding traits from the boss tile, skipping `BOSS_SOFT_TRAITS` (camouflage, enduring) if the boss is already `inprogress`.
 
+> **`onOrbAcquired` returns early unless the season's board has a boss** (`seasonBoard` + `BOARD_HAS_BOSS` in `functions/src/seasonPaths.ts`, the latter mirroring `BOARD_SPECS[id].hasBoss`, pinned in `tests/lib/seasonBoard.test.ts`). Its boss coord is S1 geometry, and S2 writes `orbState` on every Elite completion — unguarded, each orb stripped traits off whichever S2 tile sat on the computed S1 corner.
+
 `OrbAcquisition` records how each orb was obtained: `method` ('battle' | 'puzzle' | 'elite' | 'boss' | 'shop' | 'admin'), `tileCoord`, `tileName`, and `buyerName`.
 
 ### Trait system

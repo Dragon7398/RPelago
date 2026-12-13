@@ -21,7 +21,7 @@ import {
   finaleOwnGold, finaleSeatGold, sumStars, starsFor, finaleBoardRefusal, repickPool, repickLockedCount,
 } from './casinoEngine';
 import {
-  sp, secret, getConfig, seasonInfo, isDraftSeason, resolveWriteSeason, tickableSeasons,
+  sp, secret, getConfig, seasonInfo, seasonBoard, BOARD_HAS_BOSS, isDraftSeason, resolveWriteSeason, tickableSeasons,
   type SeasonShell,
 } from './seasonPaths';
 import { normalizeGameName, gameKey, handleKey, apSlotKey } from './profileKeys';
@@ -567,6 +567,10 @@ export const onTileComplete = onValueWritten(
 // Removes boss traits when an elemental orb is first acquired, regardless of
 // which client or Cloud Function wrote the orb. Soft traits (camouflage,
 // enduring) are skipped if the boss is already in-progress (YAML locked).
+//
+// ⚠️ Boss boards only. `bossCoordFromSeed` is S1 geometry, and S2 has no boss but
+// still writes `orbState` on every Elite completion — without this guard each orb
+// stripped traits off whichever S2 tile sat on the computed S1 corner.
 
 export const onOrbAcquired = onValueCreated(
   'seasons/{seasonId}/orbState/{orbId}',
@@ -577,6 +581,9 @@ export const onOrbAcquired = onValueCreated(
     if (!traitIds) return; // not an elemental orb
 
     const db = getDatabase();
+
+    const board = seasonBoard(await getConfig(db), seasonId);
+    if (!board || !BOARD_HAS_BOSS[board]) return;
 
     const metaSnap = await db.ref(sp(seasonId, 'meta')).get();
     if (!metaSnap.exists()) return;

@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { resolveSeason } from '../../src/firebase/season';
-import { setActiveBoard, activeBoard } from '../../src/lib/board';
+import { setActiveBoard, activeBoard, BOARD_SPECS } from '../../src/lib/board';
 import type { SeasonConfig } from '../../src/types';
+import {
+  seasonBoard, BOARD_HAS_BOSS, type SeasonConfig as ServerSeasonConfig,
+} from '../../functions/src/seasonPaths';
 
 afterEach(() => setActiveBoard('s1'));
 
@@ -62,5 +65,28 @@ describe('publishing the board', () => {
     setActiveBoard(s1.board);
     expect(activeBoard().rows).toBe(5);
     expect(activeBoard().startCoord).toBe('D3');
+  });
+});
+
+// The server's copy, read by `onOrbAcquired` to decide whether the season has a
+// boss at all. It must agree with the client on the same config.
+describe('seasonBoard (server mirror)', () => {
+  const server = () => config() as unknown as ServerSeasonConfig;
+
+  it('agrees with resolveSeason on every listed and draft season', () => {
+    for (const id of ['rpelago_s1', 'casino_s1_5', 'rpelago_s2', 'draft_s2', 'draft_old']) {
+      expect(seasonBoard(server(), id)).toBe(resolveSeason(config(), id)!.board);
+    }
+  });
+
+  it('returns null for a season the config does not know', () => {
+    expect(seasonBoard(server(), 'nope')).toBeNull();
+  });
+
+  it('BOARD_HAS_BOSS mirrors BOARD_SPECS.hasBoss', () => {
+    for (const [id, spec] of Object.entries(BOARD_SPECS)) {
+      expect(BOARD_HAS_BOSS[id as keyof typeof BOARD_HAS_BOSS]).toBe(spec.hasBoss);
+    }
+    expect(Object.keys(BOARD_HAS_BOSS).sort()).toEqual(Object.keys(BOARD_SPECS).sort());
   });
 });
