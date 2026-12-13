@@ -494,6 +494,12 @@ export interface OfficialProblemPlayer {
   handle:    string;    // "@discordHandle"
   stalled:   string[];  // In-Progress problem slot names ("Status on …?")
   unstarted: string[];  // Unstarted problem slot names ("Don't forget to start …")
+  // Longest quiet period (whole hours) across this player's problem slots, frozen
+  // at run time: since the last sign of life, or since the room went up for a
+  // never-touched Unstarted slot. Drives the excuse ledger's ⚠ (6d) / ⛔ (8d)
+  // escalation icon. Optional: absent when unknown and on reports stored before
+  // the field existed — both render no icon.
+  quietHours?: number;
   // ── Excused ────────────────────────────────────────────────────────────────
   // The admin accepted an explanation given OUTSIDE the tracker (typically in
   // Discord) — the automated signals can't see it, so the flag is manual. An

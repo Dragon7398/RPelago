@@ -6,6 +6,7 @@ import { missionDisplayLabel } from '../../lib/missionLogic';
 import {
   computeStatusReport, buildOfficialReport, renderProblemsMarkdown, renderWarningsMarkdown, warnItemText,
   excuseKey, roomHealthText, worstRoomTier, ROOM_WINDOW_HOURS,
+  escalationTier, fmtDuration, ESCALATE_WARN_HOURS, ESCALATE_PROBLEM_HOURS,
   type ExcuseMap, type ReportCandidate, type ReportPlayerFinding, type RoomHealth,
 } from '../../lib/statusReport';
 import { runOfficialStatusReport, markStatusWarningHandled, excuseStatusProblem } from '../../firebase/db';
@@ -217,6 +218,23 @@ function WarnWorldRow({ reportId, reportTs, index, world }: { reportId: string; 
   );
 }
 
+// Escalation beside a problem player on the excuse ledger: they have gone 6d (⚠)
+// or 8d (⛔) without starting or showing any sign of life, i.e. they are not
+// answering the pings. Read off the run-time snapshot, so an old report shows how
+// it stood then. The ping text is untouched — this is for the host's eyes only.
+function EscalationIcon({ hours }: { hours?: number }) {
+  const tier = escalationTier(hours);
+  if (!tier) return null;
+  const line  = tier === 'problem' ? ESCALATE_PROBLEM_HOURS : ESCALATE_WARN_HOURS;
+  const label = `${tier === 'problem' ? 'Problem' : 'Warning'}: quiet ${fmtDuration(hours!)} `
+    + `(≥${fmtDuration(line)}) — not responding to reminders, escalate`;
+  return (
+    <span className={`sr-badge sr-badge-${tier}`} title={label} aria-label={label} role="img">
+      {tier === 'problem' ? '⛔' : '⚠'}
+    </span>
+  );
+}
+
 // One player's problems on a stored report, with the after-the-fact excuse control.
 // Excusing here refunds the incident the run charged; there is no un-excuse, so the
 // reason input is confirmed explicitly rather than firing on the first click.
@@ -247,6 +265,7 @@ function ProblemPlayerRow({ reportId, world, worldIndex, playerIndex, player }: 
   return (
     <div className={`sr-prob-player${player.excused ? ' excused' : ''}`}>
       <div className="sr-prob-player-head">
+        <EscalationIcon hours={player.quietHours} />
         <span className="sr-prob-handle">{player.handle}</span>
         <span className="sr-prob-slots">{slots.join(', ')}</span>
         {player.excused
