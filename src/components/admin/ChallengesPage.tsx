@@ -5,10 +5,11 @@ import { typeKeyForCoord } from '../../lib/tileGen';
 import { rolledTargets } from '../../lib/traits';
 import { getPlayerFeatIds, releasesClaimsEarly } from '../../lib/gameLogic';
 import type { TileAdventurer, SlotStatus } from '../../types';
-import { slotsFromEntry } from '../../lib/slotHelpers';
+import { isSlotDone, slotsFromEntry } from '../../lib/slotHelpers';
 import { tileReadyToComplete, tileSeatsAwaitingConfig, tileConfigsBlockRoom } from '../../lib/missionLogic';
 import RoomPeek from './statusReportPage/RoomPeek';
 import YamlReviewPanel from './YamlReview';
+import { DoneTally } from './LockedSlotRow';
 import { useSeason } from '../../contexts/SeasonContext';
 import { setTileTracker, setTileTracker2, setTileCheese, setTileCheese2, fetchCheesetrackerId, fetchCheeseDetails, adminUpdateAdvSlotStatus, adminUpdatePublicSlotStatus, adminUpdateAdvSlotActivity, adminUpdatePublicSlotActivity, adminUpdateAdvSlotName, adminUpdatePublicSlotName, freeAdventurer, adminGetChallengeYamls, adminDenyChallengeYaml } from '../../firebase/db';
 import { fetchRoomStatus, extractApSlotName, parseCheeseTs, deriveSlotStatus, resolveNumberedSlotName } from '../../lib/archipelagoApi';
@@ -22,11 +23,13 @@ interface TileBadgeInfo {
   thiefAdvIds:   string[];
 }
 
-function AdvSlotList({ entry, players, mismatchedNames, tileBadges }: {
+function AdvSlotList({ entry, players, mismatchedNames, tileBadges, locked }: {
   entry: TileAdventurer;
   players: Record<string, import('../../types').Player>;
   mismatchedNames?: Set<string>;
   tileBadges?: TileBadgeInfo;
+  /** Tile is 🔒 locked: tally the finished slots in the header and hide their rows. */
+  locked: boolean;
 }) {
   const slots   = slotsFromEntry(entry);
   const featIds = getPlayerFeatIds(players[entry.owner]?.feats);
@@ -53,6 +56,7 @@ function AdvSlotList({ entry, players, mismatchedNames, tileBadges }: {
     <div className="dash-adv-entry">
       <span className="dash-player-tag">
         {entry.ownerName}
+        {locked && <DoneTally slots={slots} />}
         {entry.yamlDenied && (
           <span className="casino-deny-badge" title="Config denied — awaiting the player's resubmit">⛔ resubmit pending</span>
         )}
@@ -74,7 +78,7 @@ function AdvSlotList({ entry, players, mismatchedNames, tileBadges }: {
       </span>
       {slots.length > 0 ? (
         <div className="dash-adv-slots">
-          {slots.map((s, i) => (
+          {slots.map((s, i) => locked && isSlotDone(s) ? null : (
             <div key={i} className="dash-adv-slot-row">
               {mismatchedNames?.has(s.name) && (
                 <span className="ap-sync-warn" title="Slot name not found in Archipelago room">⚠</span>
@@ -117,6 +121,8 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
   const info         = TILE_TYPES[typeKey] ?? TILE_TYPES.battle;
   const advs         = Object.values(tile.adventurers ?? {});
   const isBifurcated = tile.traits?.['bifurcated'] !== undefined;
+  // Set on the Map page, which is also where it is lifted.
+  const locked       = tile.slotsLocked ?? false;
   const needsRoom    = variant === 'available'
     ? (tile.required > 0 && advs.length >= tile.required)
     : !tile.link;
@@ -259,6 +265,9 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
         <span className="dash-tile-icon">{info.icon}</span>
         <span className="dash-tile-name">{tile.name || coord}</span>
         <button className="dash-tile-coord-link" onClick={() => navigateToMap(coord)}>{coord}</button>
+        {locked && (
+          <span className="admin-room-lock" title="Slots locked: finished slots and Kick are hidden. Unlock on the Map page.">🔒</span>
+        )}
         {configsBlock ? (
           <span className="dash-room-warn"
                 title={`${owed.length} config${owed.length === 1 ? '' : 's'} outstanding — wait for ${owed.length === 1 ? 'it' : 'them'} before generating the room`}>⛔</span>
@@ -391,12 +400,14 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
                   </div>
                   {roomAdvs.map(adv => (
                     <div key={adv.advId} className="dash-adv-kickable">
-                      <AdvSlotList entry={adv} players={players} mismatchedNames={roomMismatched} tileBadges={tileBadges} />
-                      <button
-                        className={`dash-kick-btn${variant === 'inprogress' ? ' dash-kick-btn--takeover' : ''}`}
-                        title={variant === 'inprogress' ? 'Kick Adventurer and open their slot for a replacement' : 'Remove Adventurer from this tile'}
-                        onClick={() => onKick(adv.advId, adv.owner)}
-                      >Kick</button>
+                      <AdvSlotList entry={adv} players={players} mismatchedNames={roomMismatched} tileBadges={tileBadges} locked={locked} />
+                      {!locked && (
+                        <button
+                          className={`dash-kick-btn${variant === 'inprogress' ? ' dash-kick-btn--takeover' : ''}`}
+                          title={variant === 'inprogress' ? 'Kick Adventurer and open their slot for a replacement' : 'Remove Adventurer from this tile'}
+                          onClick={() => onKick(adv.advId, adv.owner)}
+                        >Kick</button>
+                      )}
                     </div>
                   ))}
                   {roomAdvs.length === 0 && <div className="dash-room-empty">No players</div>}
@@ -406,12 +417,14 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
           ) : (
             advs.map(adv => (
               <div key={adv.advId} className="dash-adv-kickable">
-                <AdvSlotList entry={adv} players={players} mismatchedNames={mismatched1} tileBadges={tileBadges} />
-                <button
-                  className={`dash-kick-btn${variant === 'inprogress' ? ' dash-kick-btn--takeover' : ''}`}
-                  title={variant === 'inprogress' ? 'Kick Adventurer and open their slot for a replacement' : 'Remove Adventurer from this tile'}
-                  onClick={() => onKick(adv.advId, adv.owner)}
-                >Kick</button>
+                <AdvSlotList entry={adv} players={players} mismatchedNames={mismatched1} tileBadges={tileBadges} locked={locked} />
+                {!locked && (
+                  <button
+                    className={`dash-kick-btn${variant === 'inprogress' ? ' dash-kick-btn--takeover' : ''}`}
+                    title={variant === 'inprogress' ? 'Kick Adventurer and open their slot for a replacement' : 'Remove Adventurer from this tile'}
+                    onClick={() => onKick(adv.advId, adv.owner)}
+                  >Kick</button>
+                )}
               </div>
             ))
           )}

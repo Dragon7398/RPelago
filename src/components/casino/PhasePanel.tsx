@@ -649,7 +649,8 @@ const AlertIcon = () => (
  *
  * The copy is owner-aware: the actionable half ("please play this slot") is an
  * instruction to the slot's holder, so it appears only on your own. On someone
- * else's it would be telling the wrong person what to do.
+ * else's it would be telling the wrong person what to do. On a merced slot the
+ * holder is the MERC: they are who the status report pings.
  */
 function IdleBadge({ idle, mine, ownerName }: { idle: SlotIdle; mine: boolean; ownerName: string }) {
   const alert = idle.tier === 'alert';
@@ -658,11 +659,15 @@ function IdleBadge({ idle, mine, ownerName }: { idle: SlotIdle; mine: boolean; o
   const title = mine
     ? (idle.fromRoom
         ? `Not started — ${idle.hours}h since the room went up.`
-        : `${idle.hours}h since last activity.`)
+        : idle.fromHire
+          ? `${idle.hours}h since you were hired to merc this, with no activity.`
+          : `${idle.hours}h since last activity.`)
       + (alert ? ' Please play this slot or report on your status.' : '')
     : (idle.fromRoom
         ? `${ownerName} hasn't started this — ${idle.hours}h since the room went up.`
-        : `${ownerName} — ${idle.hours}h since last activity.`);
+        : idle.fromHire
+          ? `${ownerName} — no activity in the ${idle.hours}h since they were hired to merc this.`
+          : `${ownerName} — ${idle.hours}h since last activity.`);
   return (
     <span className={`mp-idle ${idle.tier}`} tabIndex={0} title={title}>
       {alert ? <AlertIcon /> : <ClockIcon />}{idle.hours}h
@@ -791,7 +796,8 @@ function TileGrid({ tiles, wide, missionId, linkedAt, now, uid, live }: {
                 <span className="mp-tile-claimed"
                       title={t.claimedFrom ? `Taken over from ${t.claimedFrom}` : 'Taken over from a vacated seat'}>⚐</span>
               )}
-              {idle && <IdleBadge idle={idle} mine={t.you} ownerName={t.ownerName} />}
+              {idle && <IdleBadge idle={idle} mine={t.raw.merc ? mercIsMe : t.you}
+                                 ownerName={t.raw.merc?.playerName ?? t.ownerName} />}
               <SlotNote missionId={missionId} slotIdx={t.idx} note={t.raw.note} isOwner={t.you || mercIsMe}
                         ownerId={mercIsMe && !t.you ? t.ownerId : undefined} />
             </div>

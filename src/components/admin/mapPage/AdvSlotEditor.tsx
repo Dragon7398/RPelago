@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { SLOT_STATUSES } from '../../../lib/constants';
 import { useGameState } from '../../../contexts/GameStateContext';
 import { setTileSlotLock } from '../../../firebase/db';
-import { normalizeSlots } from '../../../lib/slotHelpers';
+import { isSlotDone, normalizeSlots } from '../../../lib/slotHelpers';
 import type { Tile, AdvSlot, SlotStatus } from '../../../types';
 import MercControl from '../../MercControl';
+import { DoneTally, LockedSlotRow } from '../LockedSlotRow';
 
 type SlotDraft = { name: string; game: string; details: string; status: SlotStatus; bonusXP: number; bonusGold: number };
 
@@ -53,8 +54,19 @@ export default function AdvSlotEditor({ tile, selectedCoord, unassigned1, unassi
             <div className="admin-slot-adv-header">
               <span className="admin-slot-adv-name">{entry.name}</span>
               <span className="admin-slot-adv-owner">{entry.ownerName}</span>
+              {locked && <DoneTally slots={slots} />}
             </div>
-            {slots.map((s, i) => (
+            {slots.map((s, i) => {
+              // The tag survives the lock; the hire / change / remove buttons don't.
+              const merc = (
+                <MercControl ownerId={entry.owner} slot={s} live={tile.state === 'inprogress'} casino={false} readOnly={locked}
+                             ownerSlots={entries.filter(e => e.owner === entry.owner).flatMap(e =>
+                               normalizeSlots(e.slots as AdvSlot[] | Record<string, AdvSlot> | undefined))}
+                             target={{ kind: 'tile', coord: selectedCoord, advId: entry.advId, slotIndex: i }} />
+              );
+              // Skipped inside the map, not filtered beforehand: `i` is the stored index.
+              if (locked) return isSlotDone(s) ? null : <LockedSlotRow key={i} slot={s}>{merc}</LockedSlotRow>;
+              return (
               <div key={i} className="admin-slot-row">
                 <input
                   className="admin-slot-edit-input"
@@ -120,13 +132,11 @@ export default function AdvSlotEditor({ tile, selectedCoord, unassigned1, unassi
                 >
                   {SLOT_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
                 </select>
-                <MercControl ownerId={entry.owner} slot={s} live={tile.state === 'inprogress'} casino={false}
-                             ownerSlots={entries.filter(e => e.owner === entry.owner).flatMap(e =>
-                               normalizeSlots(e.slots as AdvSlot[] | Record<string, AdvSlot> | undefined))}
-                             target={{ kind: 'tile', coord: selectedCoord, advId: entry.advId, slotIndex: i }} />
-                {!locked && <button className="admin-slot-del" onClick={() => save(slots.filter((_, j) => j !== i))} title="Remove slot">✕</button>}
+                {merc}
+                <button className="admin-slot-del" onClick={() => save(slots.filter((_, j) => j !== i))} title="Remove slot">✕</button>
               </div>
-            ))}
+              );
+            })}
             {!locked && pool.length > 0 && (
               <div className="admin-slot-add-row admin-slot-quickadd-row">
                 <select

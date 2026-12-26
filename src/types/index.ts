@@ -498,11 +498,22 @@ export type StatusWarnCode =
   | 'lastPlayer' | 'lastChecker' | 'noActivity144' | 'allIdle60'
   | 'roomCaution' | 'roomDanger';
 
+/** Slots a problem player is MERCING for one owner, on a stored report. */
+export interface OfficialMercOwner {
+  playerId:   string;
+  handle:     string;     // "@discordHandle" of the slot's owner
+  slots:      string[];   // the problem slots they merc for them
+  escalated?: string[];   // the subset quiet long enough (⛔) to ping the owner too
+}
+
 export interface OfficialProblemPlayer {
   playerId:  string;
   handle:    string;    // "@discordHandle"
   stalled:   string[];  // In-Progress problem slot names ("Status on …?")
   unstarted: string[];  // Unstarted problem slot names ("Don't forget to start …")
+  // Set when some of those slots are ones this player is mercing. The merc is the
+  // one pinged and charged; the owner is pinged as well only for `escalated`.
+  mercFor?:  OfficialMercOwner[];
   // Longest quiet period (whole hours) across this player's problem slots, frozen
   // at run time: since the last sign of life, or since the room went up for a
   // never-touched Unstarted slot. Drives the excuse ledger's ⚠ (6d) / ⛔ (8d)

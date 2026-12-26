@@ -63,6 +63,7 @@ function PlayerBlock({ player, excuse }: { player: ReportPlayerFinding; excuse?:
             <span className="sr-slot-body">
               <span className="sr-slot-name">
                 {f.slotName}<span className="sr-slot-game"> · {f.game}</span>
+                {f.mercFor && <span className="sr-merc-for"> · ⚔ merc for {f.mercFor.handle}</span>}
               </span>
               <span className="sr-slot-reasons">{f.reasons.join(' · ')}</span>
               {/* The player's own explanation — the evidence the trackers structurally
@@ -221,7 +222,7 @@ function WarnWorldRow({ reportId, reportTs, index, world }: { reportId: string; 
 // Escalation beside a problem player on the excuse ledger: they have gone 6d (⚠)
 // or 8d (⛔) without starting or showing any sign of life, i.e. they are not
 // answering the pings. Read off the run-time snapshot, so an old report shows how
-// it stood then. The ping text is untouched — this is for the host's eyes only.
+// it stood then. On a merced slot, ⛔ also adds a line pinging the slot's owner.
 function EscalationIcon({ hours }: { hours?: number }) {
   const tier = escalationTier(hours);
   if (!tier) return null;
@@ -268,6 +269,11 @@ function ProblemPlayerRow({ reportId, world, worldIndex, playerIndex, player }: 
         <EscalationIcon hours={player.quietHours} />
         <span className="sr-prob-handle">{player.handle}</span>
         <span className="sr-prob-slots">{slots.join(', ')}</span>
+        {arr(player.mercFor).map(o => (
+          <span key={o.playerId} className="sr-merc-for" title={`Mercing ${arr(o.slots).join(', ')}`}>
+            ⚔ merc for {o.handle}{arr(o.escalated).length > 0 && !player.excused && ' · owner pinged'}
+          </span>
+        ))}
         {player.excused
           ? <span className="sr-excused-tag" title={player.excusedReason || 'Excused — no ping, no incident'}>
               ✓ excused{player.excusedReason ? ` · ${player.excusedReason}` : ''}

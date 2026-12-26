@@ -12,10 +12,11 @@ import { playerHandle } from '../../lib/playerHandle';
 import { finaleStarTiers, finaleStarsToWire, cardNameFromKey, FINALE_GOLD_PER_STAR, FINALE_BASE_GOLD, FINALE_REBUY_GOLD, type FinaleStars } from '../../lib/finaleStars';
 import { createFinaleTable, seedInitialMissions, setMissionSlotLock, setMissionTracker, setMissionCheese, fetchCheesetrackerId, fetchCheeseDetails, adminUpdateParticipantSlotStatus, adminUpdateParticipantSlotActivity, adminUpdateParticipantSlotName, adminGetCasinoYamls, adminDenyCasinoYaml, adminRemoveCasinoSlot, adminVoidCasinoSeat, adminReleaseClaimableSlot, freeMissionClaim } from '../../firebase/db';
 import { fetchRoomStatus, extractApSlotName, parseCheeseTs, deriveSlotStatus, resolveNumberedSlotName } from '../../lib/archipelagoApi';
-import { slotsAllFree, claimEntries } from '../../lib/slotHelpers';
+import { slotsAllFree, claimEntries, isSlotDone } from '../../lib/slotHelpers';
 import { releasesClaimsEarly } from '../../lib/gameLogic';
 import { GAMBIT_DEFS_BY_ID } from '../../lib/casinoGambits';
 import MercControl from '../MercControl';
+import { DoneTally, LockedSlotRow } from './LockedSlotRow';
 import YamlReviewPanel from './YamlReview';
 
 
@@ -130,7 +131,8 @@ function MissionParticipantSlots({
         {isCasino && participant.yamlDenied && (
           <span className="casino-deny-badge" title="Config denied — awaiting the player's resubmit">⛔ resubmit pending</span>
         )}
-        {confirmSeat ? (
+        {/* Locked: no seat removal at all — the host unlocks to act on a player. */}
+        {locked ? <DoneTally slots={slots} /> : confirmSeat ? (
           <span className="admin-remove-confirm">
             <span className="admin-remove-explain">
               {!splitRemoval
@@ -191,11 +193,20 @@ function MissionParticipantSlots({
         )}
       </div>
 
-      {slots.map((s, i) => (
+      {slots.map((s, i) => {
+        const warn = mismatchedNames?.has(s.name) && (
+          <span className="ap-sync-warn" title="Slot name not found in Archipelago room">⚠</span>
+        );
+        // The tag survives the lock; the hire / change / remove buttons don't.
+        const merc = (
+          <MercControl ownerId={playerId} slot={s} ownerSlots={slots} casino={!!isCasino} live={!!isLive} readOnly={locked}
+                       target={{ kind: 'mission', missionId, ownerId: playerId, slotIndex: i }} />
+        );
+        // Skipped inside the map, not filtered beforehand: `i` is the stored index.
+        if (locked) return isSlotDone(s) ? null : <LockedSlotRow key={i} slot={s} warn={warn}>{merc}</LockedSlotRow>;
+        return (
         <div key={i} className="admin-slot-row">
-          {mismatchedNames?.has(s.name) && (
-            <span className="ap-sync-warn" title="Slot name not found in Archipelago room">⚠</span>
-          )}
+          {warn}
           <input
             className="admin-slot-edit-input"
             key={`mn-${missionId}-${playerId}-${i}-${s.name}`}
@@ -241,11 +252,8 @@ function MissionParticipantSlots({
           >
             {SLOT_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
           </select>
-          {/* Deliberately outside the 🔒 lock: hiring or dropping a merc is a policy
-              call, not a hand-typed room value the lock exists to protect. */}
-          <MercControl ownerId={playerId} slot={s} ownerSlots={slots} casino={!!isCasino} live={!!isLive}
-                       target={{ kind: 'mission', missionId, ownerId: playerId, slotIndex: i }} />
-          {!locked && (confirmDel?.i === i ? (
+          {merc}
+          {confirmDel?.i === i ? (
             <span className="admin-remove-confirm">
               <span className="admin-remove-explain">
                 {confirmDel.mode === 'kick'
@@ -288,9 +296,10 @@ function MissionParticipantSlots({
                 >✕</button>
               )}
             </span>
-          ))}
+          )}
         </div>
-      ))}
+        );
+      })}
 
       {/* Casino: slots are written by lockCasinoResult — suppress the manual add row.
           Admin can still edit existing details lines for fixups via the rows above. */}
@@ -622,7 +631,7 @@ function MissionCard({ mission, pinned, onInteract }: {
   // Progress at a glance, for the collapsed SLOTS header.
   const allSlots   = participants.flatMap(([, p]) => p.slots ?? []);
   const totalSlots = allSlots.length;
-  const doneSlots  = allSlots.filter(s => s.status === 'Done' || s.status === 'Goaled').length;
+  const doneSlots  = allSlots.filter(isSlotDone).length;
 
   // Elapsed clock origin (see missionClockOrigin): the room link going up is when
   // play can actually start, matching the player-facing PhasePanel. Shared with

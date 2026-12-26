@@ -24,7 +24,7 @@
 
 import type {
   GMMission, Tile, Player, AdvSlot, SlotStatus, AdvStatusNote,
-  OfficialReport, OfficialProblemWorld, OfficialProblemPlayer, OfficialWarnWorld, OfficialWarnItem,
+  OfficialReport, OfficialProblemWorld, OfficialMercOwner, OfficialProblemPlayer, OfficialWarnWorld, OfficialWarnItem,
   RoomProgressSample,
 } from '../types';
 import { FREE_COMPLETED_STATUSES } from './constants';
@@ -49,9 +49,10 @@ export const RECENTLY_REPORTED_HOURS = 24; // reported within this long → "Rec
 export const SLOT_CAUTION_HOURS = 48;
 
 // Escalation on the stored report's excuse ledger: how long a PROBLEM player has
-// gone without starting their game or giving any sign of life. The player-facing
-// ping wording never changes — these only tell the host who has ignored enough
-// reminders to be chased harder. Measured in hours like every other threshold.
+// gone without starting their game or giving any sign of life. They tell the host
+// who has ignored enough reminders to be chased harder; the player's own ping line
+// never changes. The ⛔ tier has one player-facing effect: on a MERCED slot it adds
+// a ping to the owner, who may need to take the slot back or have it re-merced.
 export const ESCALATE_WARN_HOURS    = 144;  // 6d → ⚠
 export const ESCALATE_PROBLEM_HOURS = 192;  // 8d → ⛔
 
@@ -103,6 +104,8 @@ export interface ReportSlotFinding {
    *  Report tab so the host reads the reason before deciding whether to excuse —
    *  it is exactly the evidence the trackers cannot see. */
   note?:    AdvStatusNote;
+  /** The slot's owner, when the player this finding is against is its MERC. */
+  mercFor?: { playerId: string; handle: string };
   /** Problems only: whole hours since this slot last showed any sign of life —
    *  or, for an Unstarted slot with no stamps at all, since the room went up.
    *  Absent when neither is known. Feeds the excuse ledger's escalation icon. */
@@ -136,6 +139,13 @@ interface ScopedSlot {
   slot:    AdvSlot;
   room?:   1 | 2;
 }
+
+/**
+ * Who answers for a slot: its merc while it has one, else its owner. They get the
+ * ping and the statusIncident, and the "last player" checks compare by them,
+ * since they are the one actually playing it.
+ */
+const playedBy = (x: ScopedSlot): string | null => x.slot.merc?.playerId ?? x.ownerId;
 
 const statusOf = (s: AdvSlot): SlotStatus => s.status ?? 'Unstarted';
 
@@ -174,6 +184,15 @@ export function lastSignOfLife(s: AdvSlot): number | null {
   return stamps.length ? Math.max(...stamps) : null;
 }
 
+/**
+ * When the current player's silence on a slot began: its last sign of life, or the
+ * merc's hire if that is later. A merc answers only for their own time on the slot,
+ * so quiet that predates them is never charged to them. An undated slot stays null.
+ */
+function quietSince(s: AdvSlot, sign: number | null): number | null {
+  return sign != null && s.merc ? Math.max(sign, s.merc.since) : sign;
+}
+
 export type SlotIdleTier = 'caution' | 'alert';
 
 export interface SlotIdle {
@@ -183,6 +202,8 @@ export interface SlotIdle {
    *  the badge's copy says "since the room went up" rather than "since last
    *  activity", which would be a lie on a slot that has never had any. */
   fromRoom: boolean;
+  /** True when it is running from the merc's hire, for the same reason. */
+  fromHire?: true;
 }
 
 /**
@@ -212,12 +233,15 @@ export function slotIdleTier(
 
   const sign     = lastSignOfLife(s);
   const fromRoom = sign == null;
-  const origin   = sign ?? roomLinkedAt ?? null;
+  const base     = sign ?? roomLinkedAt ?? null;
+  // Same hire floor as the report, so the red badge still means "on the next one".
+  const origin   = quietSince(s, base);
+  const by       = { fromRoom, ...(origin !== base ? { fromHire: true as const } : {}) };
   if (origin == null) return null;
 
   const hours = Math.floor((now - origin) / HOUR);
-  if (hours >= PROBLEM_STALE_HOURS) return { tier: 'alert',   hours, fromRoom };
-  if (hours >= SLOT_CAUTION_HOURS)  return { tier: 'caution', hours, fromRoom };
+  if (hours >= PROBLEM_STALE_HOURS) return { tier: 'alert',   hours, ...by };
+  if (hours >= SLOT_CAUTION_HOURS)  return { tier: 'caution', hours, ...by };
   return null;
 }
 
@@ -465,20 +489,23 @@ const handleFor = (playerId: string, fallbackName: string, players: Record<strin
   return '@' + (p?.discordHandle ?? p?.displayName ?? fallbackName ?? playerId);
 };
 
+// `playerId` is who answers for the slot (`playedBy`), not necessarily its owner.
 // Classify one owned slot against the full slot scope of its candidate. Returns
 // null when the slot is fine. Problem tier wins over warning when both apply.
 // `roomOrigin` is the world's elapsed-clock origin, used only to age an Unstarted
 // slot that has never carried a timestamp (the room link is an event we recorded,
 // as in `slotIdleTier`). It never affects which findings fire.
 function classifySlot(
-  s: AdvSlot, ownerId: string, all: ScopedSlot[], now: number, roomOrigin?: number | null,
+  s: AdvSlot, playerId: string, all: ScopedSlot[], now: number, roomOrigin?: number | null,
 ): ReportSlotFinding | null {
   const status = statusOf(s);
   const problems: { code: string; reason: string }[] = [];
   const warnings: { code: string; reason: string }[] = [];
 
-  // Problem (a): never started — needs to begin their game.
-  if (status === 'Unstarted') {
+  // Problem (a): never started — needs to begin their game. A freshly hired merc
+  // gets the same head start a new world does.
+  const newMerc = s.merc != null && (now - s.merc.since) / HOUR < TOO_EARLY_HOURS;
+  if (status === 'Unstarted' && !newMerc) {
     problems.push({ code: 'unstarted', reason: 'Unstarted — needs to begin their game' });
   }
 
@@ -487,7 +514,7 @@ function classifySlot(
   // (a) requires no other player ungoaled, (a2) requires at least one.
   // (Unstarted slots are excluded from both only because the `unstarted` problem
   // outranks any warning anyway — see the problems-win return below.)
-  const others = all.filter(x => x.ownerId != null && x.ownerId !== ownerId);
+  const others = all.filter(x => { const by = playedBy(x); return by != null && by !== playerId; });
   const otherSeeking  = others.some(x => seeking(x.slot));
   const otherUngoaled = others.some(x => ungoaled(x.slot));
 
@@ -523,10 +550,15 @@ function classifySlot(
     // (weaker) manual self-report counts as a sign of life. Only present timestamps
     // count — a slot with none recorded is unknown, not stalled.
     const lastSign = lastSignOfLife(s);
+    const quiet    = quietSince(s, lastSign);
 
     // Problem (b): stalled — no server activity AND no self-report in 60h+.
-    if (stale(lastSign, PROBLEM_STALE_HOURS, now)) {
-      problems.push({ code: 'stalled', reason: `No activity or self-report in ${fmtDuration((now - lastSign!) / HOUR)} (≥${PROBLEM_STALE_HOURS}h)` });
+    if (stale(quiet, PROBLEM_STALE_HOURS, now)) {
+      const span = fmtDuration((now - quiet!) / HOUR);
+      problems.push({
+        code: 'stalled',
+        reason: `No activity or self-report in ${quiet !== lastSign ? `the ${span} since the merc was hired` : span} (≥${PROBLEM_STALE_HOURS}h)`,
+      });
     }
 
     // Warning (b): no SERVER ACTIVITY in 144h+, even if they self-reported recently
@@ -550,7 +582,7 @@ function classifySlot(
     ({ slotName, game, tier, reasons: list.map(x => x.reason), codes: list.map(x => x.code),
        ...(s.note ? { note: s.note } : {}) });
   if (problems.length > 0) {
-    const since = lastSignOfLife(s) ?? (status === 'Unstarted' ? roomOrigin ?? null : null);
+    const since = quietSince(s, lastSignOfLife(s) ?? (status === 'Unstarted' ? roomOrigin ?? null : null));
     const finding = pack(problems, 'problem');
     if (since != null) finding.quietHours = Math.max(0, Math.floor((now - since) / HOUR));
     return finding;
@@ -559,8 +591,9 @@ function classifySlot(
   return null;
 }
 
-// Build the player-findings list for a candidate from its scoped slots. Only owned
-// slots produce player rows; public slots still count toward the shared scope.
+// Build the player-findings list for a candidate from its scoped slots, grouped by
+// who is PLAYING each slot (a merced slot lands on the merc's row, tagged with its
+// owner). Only owned slots produce player rows; public slots still count toward the shared scope.
 function playersFrom(
   scope: ScopedSlot[],
   nameFor: (ownerId: string) => string,
@@ -568,20 +601,27 @@ function playersFrom(
   now: number,
   roomOrigin: number | null = null,
 ): ReportPlayerFinding[] {
-  const byPlayer = new Map<string, ReportSlotFinding[]>();
-  for (const { ownerId, slot } of scope) {
-    if (ownerId == null) continue; // public slots have no player to report
-    const finding = classifySlot(slot, ownerId, scope, now, roomOrigin);
+  const byPlayer  = new Map<string, ReportSlotFinding[]>();
+  const mercNames = new Map<string, string>();
+  for (const x of scope) {
+    const { ownerId, slot } = x;
+    const playerId = playedBy(x);
+    if (ownerId == null || playerId == null) continue; // public slots have no player to report
+    const finding = classifySlot(slot, playerId, scope, now, roomOrigin);
     if (!finding) continue;
-    const list = byPlayer.get(ownerId) ?? [];
+    if (slot.merc) {
+      finding.mercFor = { playerId: ownerId, handle: handleFor(ownerId, nameFor(ownerId), players) };
+      mercNames.set(playerId, slot.merc.playerName);
+    }
+    const list = byPlayer.get(playerId) ?? [];
     list.push(finding);
-    byPlayer.set(ownerId, list);
+    byPlayer.set(playerId, list);
   }
 
   return [...byPlayer.entries()]
     .map(([playerId, findings]) => ({
       playerId,
-      handle: handleFor(playerId, nameFor(playerId), players),
+      handle: handleFor(playerId, mercNames.get(playerId) ?? nameFor(playerId), players),
       // Problems before warnings, then alphabetical by slot name.
       findings: findings.sort((a, b) =>
         a.tier !== b.tier ? (a.tier === 'problem' ? -1 : 1)
@@ -629,7 +669,9 @@ export type SlotRank = 0 | 1 | 2 | 3;
 export interface WorldSlot {
   slot:      AdvSlot;
   ownerId:   string | null;   // null = a public slot, owned by nobody
-  handle:    string | null;   // "@handle"; null for public slots
+  playerId:  string | null;   // who answers for it: the merc, else the owner
+  handle:    string | null;   // that player's "@handle"; null for public slots
+  mercFor:   string | null;   // the owner's "@handle" when a merc is playing it
   room:      1 | 2;
   finding:   ReportSlotFinding | null;
   rank:      SlotRank;        // 0 problem · 1 warning · 2 still going · 3 finished
@@ -653,16 +695,20 @@ export function worldSlotReport(
   players: Record<string, Player>,
   now: number,
 ): WorldSlot[] {
-  const rows = ws.scope.map(({ ownerId, slot, room }) => {
-    const finding = ownerId == null ? null : classifySlot(slot, ownerId, ws.scope, now);
+  const rows = ws.scope.map(x => {
+    const { ownerId, slot, room } = x;
+    const playerId = playedBy(x);
+    const finding  = playerId == null ? null : classifySlot(slot, playerId, ws.scope, now);
+    const owner    = ownerId == null ? null : handleFor(ownerId, ws.nameFor(ownerId), players);
     const rank: SlotRank =
       finding?.tier === 'problem' ? 0
       : finding?.tier === 'warning' ? 1
       : ungoaled(slot) ? 2
       : 3;
     return {
-      slot, ownerId, room: (room ?? 1) as 1 | 2, finding, rank,
-      handle: ownerId == null ? null : handleFor(ownerId, ws.nameFor(ownerId), players),
+      slot, ownerId, playerId, room: (room ?? 1) as 1 | 2, finding, rank,
+      handle:  slot.merc ? handleFor(slot.merc.playerId, slot.merc.playerName, players) : owner,
+      mercFor: slot.merc ? owner : null,
     };
   });
 
@@ -767,11 +813,20 @@ export function buildOfficialReport(
       const stalled: string[]   = [];
       const unstarted: string[] = [];
       let quietHours: number | null = null;
+      const mercFor = new Map<string, OfficialMercOwner>();
       for (const f of p.findings) {
         if (f.tier !== 'problem') continue;
         if (f.codes.includes('unstarted')) unstarted.push(f.slotName);
         if (f.codes.includes('stalled'))   stalled.push(f.slotName);
         if (f.quietHours != null) quietHours = Math.max(quietHours ?? 0, f.quietHours);
+        if (f.mercFor) {
+          const o = mercFor.get(f.mercFor.playerId) ?? { ...f.mercFor, slots: [] };
+          o.slots.push(f.slotName);
+          // Judged per SLOT, not on the row's quietHours: a merc's own dead slot
+          // must not ping the owner of a different one.
+          if (escalationTier(f.quietHours) === 'problem') (o.escalated ??= []).push(f.slotName);
+          mercFor.set(o.playerId, o);
+        }
       }
       if (!stalled.length && !unstarted.length) continue;
 
@@ -784,6 +839,7 @@ export function buildOfficialReport(
       // and a settled world's slots are gone by the time an old report is read.
       // Conditional because RTDB rejects `undefined`.
       if (quietHours != null) row.quietHours = quietHours;
+      if (mercFor.size) row.mercFor = [...mercFor.values()];
       if (reason != null) {
         row.excused   = true;
         row.excusedAt = ts;
@@ -870,6 +926,12 @@ export function renderProblemsMarkdown(r: OfficialReport): string {
       if (stalled.length)   clauses.push(`Status on ${stalled.map(codeSpan).join(', ')}?`);
       if (unstarted.length) clauses.push(`Don't forget to start ${unstarted.map(codeSpan).join(', ')}.`);
       lines.push(`${p.handle} ${clauses.join(' ')}`);
+      // ⛔ on a merced slot: bring the owner in, directly under their merc's line.
+      for (const o of asArr(p.mercFor)) {
+        const quiet = asArr(o.escalated);
+        if (quiet.length) lines.push(
+          `${o.handle} Your merc has gone quiet on ${quiet.map(codeSpan).join(', ')}. Would you like to take it back, or have it passed to another merc?`);
+      }
     }
   }
   return lines.length ? ['## Status Report', ...lines].join('\n') : '';

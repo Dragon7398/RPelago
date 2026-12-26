@@ -3,7 +3,7 @@ import { onValueWritten, onValueCreated } from 'firebase-functions/v2/database';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getDatabase, ServerValue } from 'firebase-admin/database';
+import { getDatabase, ServerValue, type Database } from 'firebase-admin/database';
 import { defineSecret } from 'firebase-functions/params';
 import {
   type DeckCard, type CasinoStats, type GambitDef, type GambitCard, type CasinoDeckChoice, type CasinoGame,
@@ -437,6 +437,27 @@ export const purchaseShopItem = onCall(async (request) => {
 // gets an auto profile warning when that world completes.
 const STATUS_INCIDENT_WARN_THRESHOLD = 5;
 
+/**
+ * Auto profile warnings for repeated status-report Problems on a settled world.
+ * Walks the incident counts, not the seats: a MERC is charged for the slots they
+ * play and holds no seat, so a seat loop would never see them. Every removal that
+ * should forgive a player (kick, void, reset) clears their count itself.
+ */
+function incidentWarningUpdates(
+  db: Database, seasonId: string, label: string,
+  incidents: Record<string, number> | undefined, players: Record<string, PlayerRecord> | null,
+): Record<string, unknown> {
+  const updates: Record<string, unknown> = {};
+  for (const [playerId, count] of Object.entries(incidents ?? {})) {
+    if (count < STATUS_INCIDENT_WARN_THRESHOLD || !players?.[playerId]) continue;
+    const wKey = db.ref(sp(seasonId, `players/${playerId}/warnings`)).push().key!;
+    updates[sp(seasonId, `players/${playerId}/warnings/${wKey}`)] = {
+      timestamp: Date.now(), message: `${label}: ${count} status incidents.`, auto: true,
+    };
+  }
+  return updates;
+}
+
 interface AdvEntry {
   owner:    string;
   ownerName: string;
@@ -545,18 +566,9 @@ export const onTileComplete = onValueWritten(
       if (player.discordHandle) {
         profileUpdates[`profiles/handleIndex/${handleKey(player.discordHandle)}`] = playerId;
       }
-
-      // Auto profile warning for repeated status-report Problems on this challenge.
-      const incidents = tileMeta?.statusIncidents?.[playerId] ?? 0;
-      if (incidents >= STATUS_INCIDENT_WARN_THRESHOLD) {
-        const wKey = db.ref(sp(seasonId, `players/${playerId}/warnings`)).push().key!;
-        profileUpdates[sp(seasonId, `players/${playerId}/warnings/${wKey}`)] = {
-          timestamp: Date.now(),
-          message: `${tileMeta?.name || coord}: ${incidents} status incidents.`,
-          auto: true,
-        };
-      }
     }
+    Object.assign(profileUpdates, incidentWarningUpdates(
+      db, seasonId, tileMeta?.name || coord, tileMeta?.statusIncidents, players));
 
     if (Object.keys(profileUpdates).length > 0) {
       await db.ref().update(profileUpdates);
@@ -3805,6 +3817,8 @@ export const adminVoidCasinoSeat = onCall(async (request) => {
   const updates: Record<string, unknown> = {
     [sp(seasonId, `missions/${missionId}/participants/${playerId}`)]: null,
     [sp(seasonId, `players/${playerId}/activeMissions/${missionId}`)]: null,
+    // A void is no-fault, so its nag count must not become a warning at settle.
+    [sp(seasonId, `missions/${missionId}/statusIncidents/${playerId}`)]: null,
     ...clearSeatSecrets(seasonId, missionId, playerId),
     // Forming only (no-op once live): the seat's gambit leaves with it.
     ...revertSeatGambitUpdates(seasonId, missionId, mission, playerId, shell),
@@ -4312,18 +4326,9 @@ export const onMissionComplete = onValueCreated(
       if (player.discordHandle) {
         profileUpdates[`profiles/handleIndex/${handleKey(player.discordHandle)}`] = playerId;
       }
-
-      // Auto profile warning for repeated status-report Problems on this mission.
-      const incidents = mission.statusIncidents?.[playerId] ?? 0;
-      if (incidents >= STATUS_INCIDENT_WARN_THRESHOLD) {
-        const wKey = db.ref(sp(seasonId, `players/${playerId}/warnings`)).push().key!;
-        profileUpdates[sp(seasonId, `players/${playerId}/warnings/${wKey}`)] = {
-          timestamp: Date.now(),
-          message: `${gmMissionLabel(mission)}: ${incidents} status incidents.`,
-          auto: true,
-        };
-      }
     }
+    Object.assign(profileUpdates, incidentWarningUpdates(
+      db, seasonId, gmMissionLabel(mission), mission.statusIncidents, players));
 
     if (Object.keys(profileUpdates).length > 0) {
       await db.ref().update(profileUpdates);

@@ -38,6 +38,16 @@ export function slotsFromEntry(entry: TileAdventurer): AdvSlot[] {
 }
 
 /**
+ * Nothing left for the host to chase: every check found AND goaled. Drives what a
+ * locked admin slot list hides. Deliberately narrower than both the settle rule
+ * (`goaled` in missionLogic) and the claim-release set below: a Goaled slot may
+ * still owe checks, and a 100% slot still owes its goal.
+ */
+export function isSlotDone(slot: { status?: SlotStatus }): boolean {
+  return slot.status === 'Done';
+}
+
+/**
  * Key for one Archipelago slot name under `roomTelemetry/…/{ts}/{key}`.
  *
  * RTDB forbids `.` `#` `$` `[` `]` `/` in a key and `encodeURIComponent` escapes

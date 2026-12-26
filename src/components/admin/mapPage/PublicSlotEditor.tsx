@@ -3,6 +3,7 @@ import { SLOT_STATUSES } from '../../../lib/constants';
 import { useGameState } from '../../../contexts/GameStateContext';
 import { normalizeSlots } from '../../../lib/slotHelpers';
 import type { Tile, AdvSlot, SlotStatus } from '../../../types';
+import { LockedSlotRow } from '../LockedSlotRow';
 
 type PublicDraft = { name: string; game: string; details: string; status: SlotStatus; room: 1 | 2 | undefined };
 
@@ -41,7 +42,11 @@ export default function PublicSlotEditor({ tile, selectedCoord }: Props) {
     <>
       <div className="admin-detail-label" style={{ marginTop: '0.8rem', marginBottom: '0.4rem' }}>PUBLIC SLOTS</div>
       <div className="admin-slot-adv">
-        {pubSlots.map((s, i) => (
+        {pubSlots.map((s, i) => locked ? (
+          <LockedSlotRow key={i} slot={s}>
+            {isBifurcated && s.room && <span className="admin-slot-bonus">Room {s.room}</span>}
+          </LockedSlotRow>
+        ) : (
           <div key={i} className="admin-slot-row">
             <input
               className="admin-slot-edit-input"
@@ -91,7 +96,7 @@ export default function PublicSlotEditor({ tile, selectedCoord }: Props) {
                 onChange={room => save(pubSlots.map((slot, j) => j === i ? { ...slot, room } : slot))}
               />
             )}
-            {!locked && <button className="admin-slot-del" onClick={() => save(pubSlots.filter((_, j) => j !== i))} title="Remove slot">✕</button>}
+            <button className="admin-slot-del" onClick={() => save(pubSlots.filter((_, j) => j !== i))} title="Remove slot">✕</button>
           </div>
         ))}
         {!locked && <div className="admin-slot-add-row">

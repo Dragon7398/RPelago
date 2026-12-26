@@ -1008,3 +1008,79 @@ describe('worldSlotReport', () => {
     expect(out.find(r => r.slot.name === 'in-two')!.room).toBe(2);
   });
 });
+
+describe('merced slots are reported against the merc', () => {
+  const merc = (since: number, playerId = 'b') => ({ playerId, playerName: 'Hired', since });
+  const s = (name: string, over: Partial<AdvSlot> = {}): AdvSlot =>
+    ({ name, game: 'G', status: 'In-Progress', ...over });
+  const world = (slots: AdvSlot[], more: GMMission['participants'] = {}) =>
+    ({ m1: mission({ label: 'W', linkedAt: ago(400), participants: { a: part('a', 'A', slots), ...more } }) });
+  const report = (m: Record<string, GMMission>, excuses = {}) => buildOfficialReport(run(m), NOW, undefined, excuses);
+
+  it('pings and charges the merc, not the owner, below the escalation line', () => {
+    const rep = report(world([s('S1', { lastActivity: ago(191), merc: merc(ago(300)) })]));
+    expect(rep.problems[0].players.map(p => p.playerId)).toEqual(['b']);
+    expect(rep.problems[0].players[0].mercFor).toEqual([{ playerId: 'a', handle: '@Zed', slots: ['S1'] }]);
+    expect(renderProblemsMarkdown(rep)).toBe('## Status Report\n### W\n@Alice Status on ``S1``?');
+  });
+
+  it('adds the owner at the danger tier, still charging only the merc', () => {
+    const rep = report(world([s('S1', { lastActivity: ago(192), merc: merc(ago(300)) })]));
+    expect(rep.problems[0].players.map(p => p.playerId)).toEqual(['b']);
+    expect(renderProblemsMarkdown(rep)).toBe(
+      '## Status Report\n### W\n@Alice Status on ``S1``?\n'
+      + '@Zed Your merc has gone quiet on ``S1``. Would you like to take it back, or have it passed to another merc?');
+  });
+
+  it('escalates per slot: the merc\'s OWN dead slot does not ping the owner', () => {
+    const rep = report(world(
+      [s('S1', { lastActivity: ago(80), merc: merc(ago(300)) })],
+      { b: part('b', 'B', [s('Own', { lastActivity: ago(250) })]) },
+    ));
+    const row = rep.problems[0].players[0];
+    expect(escalationTier(row.quietHours)).toBe('problem');
+    expect(row.mercFor![0]).not.toHaveProperty('escalated');
+    expect(renderProblemsMarkdown(rep)).not.toContain('@Zed');
+  });
+
+  it('keeps the owner on the hook for their other slots', () => {
+    const rep = report(world([
+      s('Mine', { lastActivity: ago(80) }), s('Theirs', { lastActivity: ago(80), merc: merc(ago(300)) }),
+    ]));
+    expect(renderProblemsMarkdown(rep)).toBe(
+      '## Status Report\n### W\n@Alice Status on ``Theirs``?\n@Zed Status on ``Mine``?');
+  });
+
+  it('excusing the merc drops the owner ping too', () => {
+    const rep = report(world([s('S1', { lastActivity: ago(250), merc: merc(ago(300)) })]),
+      { [excuseKey('mission', 'm1', 'b')]: '' });
+    expect(renderProblemsMarkdown(rep)).toBe('');
+  });
+
+  it('starts the merc\'s clock at hire', () => {
+    const at = (since: number, over: Partial<AdvSlot>) =>
+      report(world([s('S1', { ...over, merc: merc(since) })])).problems;
+    expect(at(ago(71), { lastActivity: ago(250) })).toEqual([]);
+    expect(at(ago(73), { lastActivity: ago(250) })[0].players[0].quietHours).toBe(73);
+    expect(at(ago(47), { status: 'Unstarted' })).toEqual([]);
+    expect(at(ago(49), { status: 'Unstarted' })[0].players[0].quietHours).toBe(49);
+    expect(slotIdleTier(s('S1', { lastActivity: ago(250), merc: merc(ago(10)) }), NOW)).toBeNull();
+    expect(slotIdleTier(s('S1', { lastActivity: ago(250), merc: merc(ago(73)) }), NOW))
+      .toEqual({ tier: 'alert', hours: 73, fromRoom: false, fromHire: true });
+  });
+
+  it('judges "last player" by who is playing', () => {
+    // The merc's own slot and the one they merc are all that is left.
+    const out = run(world(
+      [s('S1', { lastActivity: ago(1), merc: merc(ago(300)) })],
+      { b: part('b', 'B', [s('Own', { lastActivity: ago(1) })]), c: part('c', 'C', [s('X', { status: 'Done' })]) },
+    ));
+    expect(out[0].players).toHaveLength(1);
+    expect(out[0].players[0].findings.every(f => f.codes.includes('lastPlayer'))).toBe(true);
+  });
+
+  it('shows the merc and the owner on the peek', () => {
+    const row = worldSlotReport(missionScope(world([s('S1', { merc: merc(ago(1)) })]).m1), players, NOW)[0];
+    expect(row).toMatchObject({ playerId: 'b', ownerId: 'a', handle: '@Alice', mercFor: '@Zed' });
+  });
+});

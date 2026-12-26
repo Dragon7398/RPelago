@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useGameState } from '../../../contexts/GameStateContext';
 import { normalizeSlots } from '../../../lib/slotHelpers';
 import type { Tile, AdvSlot } from '../../../types';
+import { LockedSlotRow } from '../LockedSlotRow';
 
 interface Props {
   tile: Tile;
@@ -31,6 +32,9 @@ export default function ClaimableBonusEditor({ tile, selectedCoord }: Props) {
       <div className="admin-slot-adv">
         {entries.map(([slotKey, rawVal]) => {
           const slotArr = normalizeSlots(rawVal as AdvSlot[] | Record<string, AdvSlot>);
+          if (tile.slotsLocked) {
+            return slotArr.map((s, i) => <LockedSlotRow key={`${slotKey}-${i}`} slot={s} />);
+          }
           const draft   = bonusDrafts[slotKey] ?? { bonusXP: 0, bonusGold: 0 };
           return (
             <div key={slotKey} className="admin-claimable-bonus-row">

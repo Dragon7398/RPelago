@@ -26,7 +26,7 @@ import { isFinale } from '../lib/casinoData';
  * `variant` only picks the class prefix — the casino landing and the map/admin
  * pages run different token sets (themes.css vs index.css).
  */
-export default function MercControl({ target, slot, ownerSlots, casino, ownerId, live, variant = 'map' }: {
+export default function MercControl({ target, slot, ownerSlots, casino, ownerId, live, readOnly = false, variant = 'map' }: {
   target:   MercTarget;
   /** The slot itself — its `merc` and `claimed` flags. */
   slot:     AdvSlot;
@@ -37,6 +37,8 @@ export default function MercControl({ target, slot, ownerSlots, casino, ownerId,
   ownerId:  string;
   /** The world is in progress — hiring and removing are refused at any other time. */
   live:     boolean;
+  /** Show the merc tag only, no buttons. The admin editors pass their 🔒 lock. */
+  readOnly?: boolean;
   variant?: 'map' | 'casino';
 }) {
   const isAdmin = useIsAdmin();
@@ -83,7 +85,7 @@ export default function MercControl({ target, slot, ownerSlots, casino, ownerId,
     </span>
   ) : null;
 
-  if (!canHire && !canClear) return tag;
+  if (readOnly || (!canHire && !canClear)) return tag;
 
   const matches = playersByHandle(gameState?.players, draft);
   const match   = matches.length === 1 ? matches[0] : null;

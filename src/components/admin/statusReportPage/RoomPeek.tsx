@@ -134,6 +134,7 @@ function SlotRow({ ws, telemetry, state, incidents, now }: {
     <div className={`sr-peek-row sr-peek-row-${tier}`}>
       <div className="sr-peek-id">
         <span className="sr-peek-handle">{ws.handle ?? 'public slot'}</span>
+        {ws.mercFor && <span className="sr-merc-for">⚔ merc for {ws.mercFor}</span>}
         <span className="sr-peek-slotname">{slot.name || '(unnamed)'}</span>
         <span className="sr-peek-game">{slot.game || '—'}</span>
         <span className="sr-peek-status">{slot.status ?? 'Unstarted'}</span>
@@ -274,7 +275,7 @@ export default function RoomPeek({ kind, id, now, showOpenSlots = true }: {
                 ws={ws}
                 telemetry={samples}
                 state={state}
-                incidents={ws.ownerId ? incidents[ws.ownerId] ?? 0 : 0}
+                incidents={ws.playerId ? incidents[ws.playerId] ?? 0 : 0}
                 now={now}
               />
             ))}
