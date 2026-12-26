@@ -5754,6 +5754,7 @@ body.theme-lapis     .ag-tile-room-badge { color: oklch(32% 0.14 220); border-co
 .sr-peek-caret { font-size: 0.6rem; color: var(--gold-dim); flex-shrink: 0; }
 
 .sr-peek {
+  container: sr-peek / inline-size;
   margin-top: 0.55rem; padding-top: 0.55rem;
   border-top: 1px solid oklch(from var(--gold-dim) l c h / 0.3);
   display: flex; flex-direction: column; gap: 0.7rem;
@@ -5824,16 +5825,20 @@ body.theme-lapis     .ag-tile-room-badge { color: oklch(32% 0.14 220); border-co
   gap: 0.75rem; align-items: center;
   padding: 0.4rem 0.5rem; border-left: 2px solid var(--border); border-radius: 0 3px 3px 0;
 }
-/* Narrow admin panes: drop to identity + meta and let the numbers wrap under. */
-@media (max-width: 1100px) {
-  .sr-peek-row {
-    grid-template-columns: minmax(0, 1fr) 9rem 6rem 5rem;
-  }
+/* Sized by the PANEL, not the window: the same peek opens full-width on Report and
+   in a half-width column on Missions / Challenges, so a viewport query picks the
+   wrong layout for one of them. */
+@container sr-peek (max-width: 62rem) {
+  .sr-peek-row { grid-template-columns: minmax(0, 1fr) 9rem 6rem 5rem; }
   .sr-peek-meta { grid-column: 1 / -1; }
 }
-@media (max-width: 700px) {
+/* Half-width card: identity, then the numbers, then timers, each on its own line. */
+@container sr-peek (max-width: 44rem) {
+  .sr-peek-row { grid-template-columns: minmax(0, 1fr) 6rem 5rem; gap: 0.35rem 0.75rem; }
+  .sr-peek-id { grid-column: 1 / -1; }
+}
+@container sr-peek (max-width: 20rem) {
   .sr-peek-row { grid-template-columns: minmax(0, 1fr); }
-  .sr-peek-meta, .sr-peek-progress, .sr-peek-barcell, .sr-peek-delta { grid-column: 1; }
   .sr-peek-delta { text-align: left; }
 }
 .sr-peek-row-problem { border-left-color: oklch(from var(--bg-card) calc(1 - l) 0.18 25); background: oklch(from var(--bg-card) calc(1 - l) 0.18 25 / 0.07); }
@@ -5869,6 +5874,8 @@ body.theme-lapis     .ag-tile-room-badge { color: oklch(32% 0.14 220); border-co
 .sr-peek-fill  { height: 100%; background: var(--gold); }
 .sr-peek-delta { font-size: 0.66rem; color: var(--parchment); text-align: right; }
 .sr-peek-meta  { display: flex; flex-direction: column; gap: 0.12rem; min-width: 0; }
+/* A timer never splits its label from its value; whole timers wrap instead. */
+.sr-peek-timers > span { white-space: nowrap; }
 .sr-peek-timers { display: flex; gap: 0.7rem; flex-wrap: wrap; font-size: 0.66rem; color: var(--parchment); }
 /* The VALUES are the data and read at full contrast; only the field labels are
    dimmed. lastActivity is the STRONG signal, so it is marked by WEIGHT — colour
