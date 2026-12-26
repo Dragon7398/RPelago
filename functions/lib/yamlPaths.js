@@ -8,6 +8,7 @@
 // sits happily in the bucket. Listed in CLAUDE.md's mirror list.
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.yamlPath = yamlPath;
+exports.yamlDir = yamlDir;
 /**
  * `yaml/{seasonId}/{kind}/{containerId}/{uid}.yaml`
  *
@@ -16,5 +17,13 @@ exports.yamlPath = yamlPath;
  */
 function yamlPath(seasonId, kind, containerId, uid) {
     return `yaml/${seasonId}/${kind}/${containerId}/${uid}.yaml`;
+}
+/**
+ * The folder holding every config for one world: `yaml/{seasonId}/{kind}/{containerId}/`.
+ * Server-only (the host's download lists it), so it has no client twin to keep
+ * in step — but it must agree with `yamlPath` above, which it prefixes.
+ */
+function yamlDir(seasonId, kind, containerId) {
+    return `yaml/${seasonId}/${kind}/${containerId}/`;
 }
 //# sourceMappingURL=yamlPaths.js.map

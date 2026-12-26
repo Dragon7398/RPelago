@@ -7,18 +7,16 @@ import { SLOT_STATUSES, toRoman } from '../../lib/constants';
 import { isFinale } from '../../lib/casinoData';
 import { useSeason } from '../../contexts/SeasonContext';
 import { SLOT_CAUTION_HOURS } from '../../lib/statusReport';
-import { fmtDayClock, missionDisplayLabel, seatTally, cardStatsCorpus, findFinale, finaleEntryClosed, sourcedGameLists, gameNoveltyInYaml, missionPendingAction, missionClockOrigin, compareMissionsForAdmin, seatsAwaitingConfig, outstandingConfigsBlockRoom, configsBlockedSince, holdPinned, type GameToFetch, type SettleBlockers } from '../../lib/missionLogic';
-import { currentApList } from '../../lib/apLists';
+import { fmtDayClock, missionDisplayLabel, seatTally, cardStatsCorpus, findFinale, finaleEntryClosed, missionPendingAction, missionClockOrigin, compareMissionsForAdmin, seatsAwaitingConfig, outstandingConfigsBlockRoom, configsBlockedSince, holdPinned, type SettleBlockers } from '../../lib/missionLogic';
 import { playerHandle } from '../../lib/playerHandle';
 import { finaleStarTiers, finaleStarsToWire, cardNameFromKey, FINALE_GOLD_PER_STAR, FINALE_BASE_GOLD, FINALE_REBUY_GOLD, type FinaleStars } from '../../lib/finaleStars';
-import { createFinaleTable, seedInitialMissions, setMissionSlotLock, setMissionTracker, setMissionCheese, fetchCheesetrackerId, fetchCheeseDetails, adminUpdateParticipantSlotStatus, adminUpdateParticipantSlotActivity, adminUpdateParticipantSlotName, adminGetCasinoYamls, adminDenyCasinoYaml, adminRemoveCasinoSlot, adminVoidCasinoSeat, adminReleaseClaimableSlot, freeMissionClaim, type CasinoYaml } from '../../firebase/db';
+import { createFinaleTable, seedInitialMissions, setMissionSlotLock, setMissionTracker, setMissionCheese, fetchCheesetrackerId, fetchCheeseDetails, adminUpdateParticipantSlotStatus, adminUpdateParticipantSlotActivity, adminUpdateParticipantSlotName, adminGetCasinoYamls, adminDenyCasinoYaml, adminRemoveCasinoSlot, adminVoidCasinoSeat, adminReleaseClaimableSlot, freeMissionClaim } from '../../firebase/db';
 import { fetchRoomStatus, extractApSlotName, parseCheeseTs, deriveSlotStatus, resolveNumberedSlotName } from '../../lib/archipelagoApi';
 import { slotsAllFree, claimEntries } from '../../lib/slotHelpers';
-import { checkProgressionBalancing, checkBlanketTargets, checkYamlLimits, summarizeLimitFindings } from '../../lib/apYaml';
-import { yamlLimitsForPlayer, releasesClaimsEarly } from '../../lib/gameLogic';
+import { releasesClaimsEarly } from '../../lib/gameLogic';
 import { GAMBIT_DEFS_BY_ID } from '../../lib/casinoGambits';
-import { zipSync } from 'fflate';
 import MercControl from '../MercControl';
+import YamlReviewPanel from './YamlReview';
 
 
 const MISSION_STATE_BUTTONS: { state: GMMissionState; label: string; cls: string }[] = [
@@ -405,61 +403,11 @@ function CasinoAuditLog({ mission }: { mission: GMMission }) {
   );
 }
 
-// ── Casino: download the seats' uploaded Slot-Fill YAMLs ─────────────────────
-
-function sanitizeFile(name: string): string {
-  return name.replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || 'player';
-}
-
-function downloadBlob(fileName: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = fileName;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
-}
-
-function downloadText(fileName: string, text: string): void {
-  downloadBlob(fileName, new Blob([text], { type: 'text/yaml' }));
-}
-
-// Give each seat a distinct `<player>.yaml` filename, disambiguating any two
-// players whose names sanitize to the same slug (…, …_2, …_3).
-function yamlFileNames(yamls: CasinoYaml[]): string[] {
-  const seen = new Map<string, number>();
-  return yamls.map(y => {
-    const base = sanitizeFile(y.playerName);
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    return `${base}${n > 1 ? `_${n}` : ''}.yaml`;
-  });
-}
-
-// One flag beside a seat's name for the APworlds it still costs the host:
-//   NEW — never downloaded for any other room; fetch it from the current sheet.
-//   OLD — downloaded, but back on an older sheet, so it may have been updated
-//         since; check it against the current one before generating.
-// A game already fetched under the current list is in neither bucket and shows
-// nothing. The word carries the meaning, so the colours are only reinforcement.
-function FetchBadge({ kind, games }: { kind: 'new' | 'old'; games: GameToFetch[] }) {
-  if (games.length === 0) return null;
-  const list  = currentApList().label;
-  const names = games.map(g => (kind === 'old' && g.seenOn ? `${g.title} — last got it ${g.seenOn.label}` : g.title));
-  const lead  = kind === 'new'
-    ? `Never downloaded for another room. Grab from the ${list} list:`
-    : `Downloaded before the ${list} list — check it there for an update:`;
-  return (
-    <span className={`casino-yaml-fetch ${kind}`} title={`${lead}\n• ${names.join('\n• ')}`}>
-      {kind === 'new' ? 'NEW' : 'OLD'}{games.length > 1 ? ` ×${games.length}` : ''}
-    </span>
-  );
-}
-
-// The host verifies + generates the Archipelago room from these. Fetched on demand
-// (admin-only callable, which reads the owner-scoped bucket via the Admin SDK).
-// Deliberately kept as separate files — YAMLs are verified one at a time and later
-// replayed individually by other players — so downloads are per-seat or a .zip of
-// all seats, never a combined single file.
+// ── Casino: the seats' uploaded Slot-Fill YAMLs ───────────────────────────────
+//
+// The review itself is YamlReviewPanel, shared with the challenge cards; this
+// supplies what is mission-specific — the callables, the roster, and the
+// "how long has the full table waited" clock.
 function CasinoYamlDownload({ mission, label, now, locked }: {
   mission: GMMission; label: string; now: number;
   /** Room settings are locked — the configs are already locked in, so the
@@ -468,76 +416,6 @@ function CasinoYamlDownload({ mission, label, now, locked }: {
   locked?: boolean;
 }) {
   const missionId = mission.id;
-  const { addToast } = useToast();
-  const { gameState } = useGameState();
-  const [yamls, setYamls]     = useState<CasinoYaml[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [confirmDeny, setConfirmDeny] = useState<string | null>(null);
-  const [denyReason, setDenyReason]   = useState('');
-
-  const openDeny = (uid: string) => { setConfirmDeny(uid); setDenyReason(''); };
-
-  // Collapsing DROPS the loaded list rather than hiding it: re-opening refetches,
-  // so a config resubmitted in between is never reviewed from a stale copy. The
-  // card collapses this same way after a room sync, by remounting on a bumped key.
-  const collapse = () => { setYamls(null); setConfirmDeny(null); };
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      setYamls(await adminGetCasinoYamls(missionId));
-    } catch (err) {
-      addToast(`Could not load YAMLs: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Deny invalidates the stored config and flags the seat so the player must
-  // resubmit. The file is gone afterwards, so drop it from the list.
-  const deny = async (uid: string) => {
-    try {
-      await adminDenyCasinoYaml(missionId, uid, denyReason.trim() || undefined);
-      setYamls(list => (list ?? []).filter(y => y.uid !== uid));
-      setConfirmDeny(null);
-      addToast('Config denied — the player must resubmit.', 'success');
-    } catch (err) {
-      addToast(`Deny failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    }
-  };
-
-  // A .zip of the individual per-seat files (still separate inside the archive),
-  // for grabbing a whole table at once without collapsing them into one document.
-  const downloadZip = () => {
-    if (!yamls?.length) return;
-    const names = yamlFileNames(yamls);
-    const enc = new TextEncoder();
-    const files: Record<string, Uint8Array> = {};
-    yamls.forEach((y, i) => { files[names[i]] = enc.encode(y.text); });
-    downloadBlob(`${sanitizeFile(label)}.zip`, new Blob([zipSync(files)], { type: 'application/zip' }));
-  };
-
-  const names = yamls ? yamlFileNames(yamls) : [];
-
-  // Every game already downloaded for some OTHER room — a live table with a link
-  // or a settled one — mapped to the newest APworld-list era it was fetched under.
-  // This table is excluded on purpose: its own games are the ones being verified
-  // right now, and none of them has been sourced yet, so two seats here asking for
-  // the same unfamiliar game are both correctly flagged.
-  const sourced = useMemo(
-    () => sourcedGameLists(
-      [...Object.values(gameState?.missions ?? {}), ...Object.values(gameState?.missionsHistory ?? {})],
-      missionId,
-    ),
-    [gameState?.missions, gameState?.missionsHistory, missionId],
-  );
-
-  // The seats with NO file behind them. A denied config is deleted from Storage,
-  // so the callable cannot return it and the seat simply vanished from the list
-  // below — the one row the host most needs to see. This roster is derived from
-  // mission state instead, so it shows without fetching anything and stays put
-  // when a deny empties the list entirely.
-  const awaiting = seatsAwaitingConfig(mission);
   // Severity is the host's, not the players': a config that isn't in yet costs
   // nothing while seats are still open, because the room could not be generated
   // today either way. Once nothing else stands in the way, the same rows become
@@ -550,154 +428,34 @@ function CasinoYamlDownload({ mission, label, now, locked }: {
   const blockedMs = blockedSince != null ? now - blockedSince : null;
   const blockedLong = blockedMs != null && blockedMs >= SLOT_CAUTION_HOURS * 3_600_000;
 
-  // With the download hidden and no seat owing a config there is nothing left to
-  // draw — and an empty block would still spend its margin on the card.
-  if (locked && awaiting.length === 0) return null;
-
   return (
-    <div className="casino-yaml-block">
-      {awaiting.length > 0 && (
-        <div className={`casino-yaml-missing${blocking ? ' blocking' : ''}`}>
-          <div className="casino-yaml-missing-head"
-               title={`Nothing is stored for ${awaiting.length === 1 ? 'this seat' : 'these seats'}, so ${awaiting.length === 1 ? 'it has' : 'they have'} no row in the list below.`}>
-            {blocking
-              ? <>⛔ {awaiting.length} config{awaiting.length === 1 ? '' : 's'} outstanding
-                  <span className="casino-yaml-list-note">
-                    {' '}· all that is holding the room up
-                  </span>
-                  {blockedMs != null && (
-                    <span className={`casino-yaml-missing-when${blockedLong ? ' long' : ''}`}
-                          title={isFinale(mission)
-                            ? 'Time since finale entry closed (or the last seat was taken)'
-                            : 'Time since the table filled — the last seat taken, or decay closing the cap to the seats already taken'}>
-                      {' '}· waiting {fmtDayClock(blockedMs / 1000)}
-                    </span>
-                  )}</>
-              : <>⚠ {awaiting.length} config{awaiting.length === 1 ? '' : 's'} not in yet
-                  <span className="casino-yaml-list-note">
-                    {/* A finale never fills — it has no cap. It CLOSES, and that
-                        is the moment these rows start to matter, so the amber
-                        note has to name the right event or it reads as a wait
-                        for something that will never happen. */}
-                    {' '}· nothing to chase until {isFinale(mission) ? 'entry closes' : 'the table fills'}
-                  </span></>}
-          </div>
-          {awaiting.map(({ playerId, participant, reason }) => (
-            <div key={playerId} className="casino-yaml-missing-row">
-              <span className="casino-yaml-name" title={participant.playerName}>
-                {playerHandle(gameState?.players, playerId, participant.playerName)}
-              </span>
-              <span className={`casino-yaml-missing-tag ${reason}`}>
-                {reason === 'denied' ? 'DENIED · AWAITING RESUBMIT' : 'NOT SUBMITTED'}
-              </span>
-              {reason === 'denied' && participant.yamlDeniedAt != null && (
-                <span className="casino-yaml-missing-when">
-                  {fmtDayClock((now - participant.yamlDeniedAt) / 1000)} ago
-                </span>
-              )}
-              {reason === 'denied' && participant.yamlDeniedReason && (
-                <span className="casino-yaml-missing-why" title="Reason shown to the player">
-                  “{participant.yamlDeniedReason}”
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
+    <YamlReviewPanel
+      label={label}
+      worldId={missionId}
+      now={now}
+      locked={locked}
+      load={() => adminGetCasinoYamls(missionId)}
+      deny={(uid, reason) => adminDenyCasinoYaml(missionId, uid, reason)}
+      awaiting={seatsAwaitingConfig(mission).map(({ playerId, participant, reason }) => ({
+        playerId, reason,
+        playerName:   participant.playerName,
+        deniedAt:     participant.yamlDeniedAt,
+        deniedReason: participant.yamlDeniedReason,
+      }))}
+      blocking={blocking}
+      blockingExtra={blockedMs != null && (
+        <span className={`casino-yaml-missing-when${blockedLong ? ' long' : ''}`}
+              title={isFinale(mission)
+                ? 'Time since finale entry closed (or the last seat was taken)'
+                : 'Time since the table filled — the last seat taken, or decay closing the cap to the seats already taken'}>
+          {' '}· waiting {fmtDayClock(blockedMs / 1000)}
+        </span>
       )}
-      {/* Once the host locks the room the configs behind it are locked in too —
-          they have been read, verified and generated from — so the download is
-          hidden with the rest of the room panel rather than sitting there as one
-          more thing to click. Unlock at SLOTS to fetch them again. */}
-      {locked ? null : yamls === null ? (
-        <button className="dash-action-btn" disabled={loading} onClick={load}>
-          {loading ? 'Loading…' : '⬇ Player YAMLs'}
-        </button>
-      ) : yamls.length === 0 ? (
-        <span className="dash-empty" style={{ padding: 0 }}>No YAMLs uploaded yet.</span>
-      ) : (
-        <div className="casino-yaml-list">
-          <div className="casino-yaml-head">
-            <button className="casino-yaml-collapse" onClick={collapse} aria-expanded
-                    title="Collapse — reopening fetches the configs again">
-              <span className="admin-slots-caret">▾</span>
-              {yamls.length} YAML{yamls.length === 1 ? '' : 's'} uploaded
-              {/* Names the sheet the NEW/OLD flags below are judged against, so the
-                  badges never have to be taken on trust after a list changes. */}
-              <span className="casino-yaml-list-note"> · vs. {currentApList().label} list</span>
-            </button>
-            <button className="dash-action-btn" onClick={downloadZip}>⬇ All (.zip)</button>
-          </div>
-          {yamls.map((y, i) => {
-            // Screened here in the host's own browser from the downloaded config —
-            // the player's submit gate blocks reject-level PB, so anything flagged
-            // here (esp. a ⛔) slipped past the client and is worth a look / deny.
-            const pb = checkProgressionBalancing(y.text);
-            // A hint or priority aimed at Everything / Everywhere. The player's
-            // submit gate blocks it too, so a badge here means the file changed
-            // under us or the block was bypassed — either way it is a deny, not a
-            // judgement call: there is no version of this you grant by exception.
-            const blanket = checkBlanketTargets(y.text);
-            // Settings over this player's caps (inventory / locations / hints).
-            // Judged against THEIR limits — a Picky player's six exclusions are
-            // allowed and must not be flagged — and advisory on both sides: the
-            // player was warned at attach and let through, since exceptions are
-            // yours to grant. A badge here is "look at this", not "they cheated".
-            const caps = summarizeLimitFindings(
-              checkYamlLimits(y.text, yamlLimitsForPlayer(gameState?.players?.[y.uid])),
-            );
-            // Flags the APworlds this seat still costs the host before the room can
-            // be generated: NEW = never downloaded, OLD = downloaded off an earlier
-            // sheet and due a look at the current one's "updated" column.
-            const { brandNew, outdated } = gameNoveltyInYaml(y.text, sourced);
-            return (
-            <div key={y.uid} className="casino-yaml-row">
-              <span className="casino-yaml-name" title={y.playerName}>
-                {playerHandle(gameState?.players, y.uid, y.playerName)}
-                <FetchBadge kind="new" games={brandNew} />
-                <FetchBadge kind="old" games={outdated} />
-                {pb.map((f, j) => (
-                  <span key={j} className={`casino-yaml-pb ${f.severity}`}
-                        title={`${f.world}: ${f.message}`}>
-                    {f.severity === 'reject' ? '⛔' : '⚠'} PB {f.value}
-                  </span>
-                ))}
-                {blanket.map((f, j) => (
-                  <span key={`bt${j}`} className="casino-yaml-blanket"
-                        title={`${f.world}: ${f.message}`}>
-                    ⛔ {f.short} {f.value}
-                  </span>
-                ))}
-                {caps.map(c => (
-                  <span key={c.key} className="casino-yaml-cap"
-                        title={`${c.worlds.join(', ')} — ${c.label}: ${c.count} (limit ${c.cap} for this player). Over the cap is allowed by exception; nothing blocked it.`}>
-                    ⚠ {c.short} {c.count}/{c.cap}
-                  </span>
-                ))}
-              </span>
-              <span className="casino-yaml-acts">
-                {/* ︎ = text-presentation selector: renders the glyph monochrome so it takes the CSS tint. */}
-                <button className="dash-tile-link" title={`Download ${names[i]}`}
-                        onClick={() => downloadText(names[i], y.text)}>{'⬇︎'}</button>
-                {confirmDeny === y.uid ? (
-                  <span className="casino-yaml-deny-confirm">
-                    <input className="casino-yaml-reason" placeholder="Reason (optional — shown to player)"
-                           value={denyReason} autoFocus
-                           onChange={e => setDenyReason(e.target.value)}
-                           onKeyDown={e => { if (e.key === 'Enter') deny(y.uid); if (e.key === 'Escape') setConfirmDeny(null); }} />
-                    <button className="dash-action-btn danger" onClick={() => deny(y.uid)}>Deny</button>
-                    <button className="dash-action-btn" onClick={() => setConfirmDeny(null)}>Cancel</button>
-                  </span>
-                ) : (
-                  <button className="dash-tile-link deny" title="Deny — invalidate this config and require a resubmit"
-                          onClick={() => openDeny(y.uid)}>{'⛔︎'}</button>
-                )}
-              </span>
-            </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+      // A finale never fills — it has no cap. It CLOSES, and that is the moment
+      // these rows start to matter, so the amber note has to name the right event
+      // or it reads as a wait for something that will never happen.
+      pendingUntil={isFinale(mission) ? 'entry closes' : 'the table fills'}
+    />
   );
 }
 

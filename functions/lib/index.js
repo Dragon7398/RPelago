@@ -1,16 +1,17 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.claimChallengeSlot = exports.joinChallenge = exports.fetchCheeseDetails = exports.fetchCheesetracker = exports.kmkClaimTrial = exports.tickSlotStatuses = exports.weeklyGoldTopUp = exports.tickGuildmasterMissions = exports.onMissionComplete = exports.syncPlayerProfile = exports.adminForceDeploy = exports.adminKickMissionParticipant = exports.adminUnbanDiscordId = exports.adminBanDiscordId = exports.adminSetPlayerDisabled = exports.adminVoidCasinoSeat = exports.adminReleaseClaimableSlot = exports.adminRemoveCasinoSlot = exports.adminDenyCasinoYaml = exports.adminGetCasinoHands = exports.adminGetCasinoYamls = exports.holdemFold = exports.holdemPlayOn = exports.dealHoldemHole = exports.resubmitCasinoYaml = exports.lockCasinoResult = exports.playCasinoGambit = exports.dealGambitOffer = exports.lockFinaleResult = exports.foldFinaleBoard = exports.rerollFinaleReels = exports.dealFinaleBoard = exports.casinoFold = exports.casinoDraw = exports.dealCasinoHand = exports.setCasinoDeckChoice = exports.claimMissionSlot = exports.setSlotMerc = exports.setSlotStatusNote = exports.setMissionParticipantStatusNote = exports.standDownFromMission = exports.enlistInMission = exports.pruneActivityLog = exports.onOrbAcquired = exports.onTileComplete = exports.purchaseShopItem = exports.exchangeDiscordCode = exports.ensureSeasonPlayer = void 0;
+exports.adminDenyChallengeYaml = exports.adminGetChallengeYamls = exports.claimChallengeSlot = exports.joinChallenge = exports.fetchCheeseDetails = exports.fetchCheesetracker = exports.kmkClaimTrial = exports.tickSlotStatuses = exports.weeklyGoldTopUp = exports.tickGuildmasterMissions = exports.onMissionComplete = exports.syncPlayerProfile = exports.adminForceDeploy = exports.adminKickMissionParticipant = exports.adminUnbanDiscordId = exports.adminBanDiscordId = exports.adminSetPlayerDisabled = exports.adminVoidCasinoSeat = exports.adminReleaseClaimableSlot = exports.adminRemoveCasinoSlot = exports.adminDenyCasinoYaml = exports.adminGetCasinoHands = exports.adminGetCasinoYamls = exports.holdemFold = exports.holdemPlayOn = exports.dealHoldemHole = exports.resubmitCasinoYaml = exports.lockCasinoResult = exports.playCasinoGambit = exports.dealGambitOffer = exports.lockFinaleResult = exports.foldFinaleBoard = exports.rerollFinaleReels = exports.dealFinaleBoard = exports.casinoFold = exports.casinoDraw = exports.dealCasinoHand = exports.setCasinoDeckChoice = exports.claimMissionSlot = exports.setSlotMerc = exports.setSlotStatusNote = exports.setMissionParticipantStatusNote = exports.standDownFromMission = exports.enlistInMission = exports.pruneActivityLog = exports.onOrbAcquired = exports.onTileComplete = exports.purchaseShopItem = exports.exchangeDiscordCode = exports.ensureSeasonPlayer = void 0;
+exports.resubmitChallengeYaml = void 0;
 const https_1 = require("firebase-functions/v2/https");
 const database_1 = require("firebase-functions/v2/database");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
 const database_2 = require("firebase-admin/database");
-const storage_1 = require("firebase-admin/storage");
 const params_1 = require("firebase-functions/params");
 const casinoEngine_1 = require("./casinoEngine");
 const seasonPaths_1 = require("./seasonPaths");
+const yamlStore_1 = require("./yamlStore");
 const profileKeys_1 = require("./profileKeys");
 // Season gold economy — MUST mirror CASINO_START_GOLD / CASINO_GOLD_FLOOR /
 // MAP_START_GOLD in src/lib/constants.ts (dual-copy, like ITEM_COSTS and the
@@ -466,6 +467,10 @@ exports.onTileComplete = (0, database_1.onValueWritten)('seasons/{seasonId}/tile
 // Removes boss traits when an elemental orb is first acquired, regardless of
 // which client or Cloud Function wrote the orb. Soft traits (camouflage,
 // enduring) are skipped if the boss is already in-progress (YAML locked).
+//
+// ⚠️ Boss boards only. `bossCoordFromSeed` is S1 geometry, and S2 has no boss but
+// still writes `orbState` on every Elite completion — without this guard each orb
+// stripped traits off whichever S2 tile sat on the computed S1 corner.
 exports.onOrbAcquired = (0, database_1.onValueCreated)('seasons/{seasonId}/orbState/{orbId}', async (event) => {
     const seasonId = event.params.seasonId;
     const orbId = event.params.orbId;
@@ -473,6 +478,9 @@ exports.onOrbAcquired = (0, database_1.onValueCreated)('seasons/{seasonId}/orbSt
     if (!traitIds)
         return; // not an elemental orb
     const db = (0, database_2.getDatabase)();
+    const board = (0, seasonPaths_1.seasonBoard)(await (0, seasonPaths_1.getConfig)(db), seasonId);
+    if (!board || !seasonPaths_1.BOARD_HAS_BOSS[board])
+        return;
     const metaSnap = await db.ref((0, seasonPaths_1.sp)(seasonId, 'meta')).get();
     if (!metaSnap.exists())
         return;
@@ -967,7 +975,7 @@ function makeClaimEntry(slot, card, potFraction, seat, now) {
 // has left the table or been rejected. Storage lives outside the RTDB update, so this
 // is awaited separately; `ignoreNotFound` makes it a safe no-op when nothing was uploaded.
 async function deleteSeatYaml(seasonId, missionId, uid) {
-    await casinoBucket().file(`casino/${seasonId}/${missionId}/${uid}.yaml`).delete({ ignoreNotFound: true });
+    await (0, yamlStore_1.deleteYamlObject)(`casino/${seasonId}/${missionId}/${uid}.yaml`);
 }
 // ── Player callables ──────────────────────────────────────────────────────────
 exports.enlistInMission = (0, https_1.onCall)(async (request) => {
@@ -2195,7 +2203,7 @@ exports.lockFinaleResult = (0, https_1.onCall)(async (request) => {
     const hand = sel.committed;
     // The config is the submission, exactly as at every other table.
     const yamlPath = `casino/${seasonId}/${missionId}/${uid}.yaml`;
-    const [yamlExists] = await casinoBucket().file(yamlPath).exists();
+    const [yamlExists] = await (0, yamlStore_1.yamlBucket)().file(yamlPath).exists();
     if (!yamlExists)
         throw new https_1.HttpsError('failed-precondition', 'Attach your Archipelago config (.yaml) before you can lock in.');
     const choice = (0, casinoEngine_1.deckChoiceOf)(seat);
@@ -2427,7 +2435,7 @@ exports.lockCasinoResult = (0, https_1.onCall)(async (request) => {
     // an attached Archipelago YAML. It is uploaded (owner-scoped) client-side before
     // this call, so enforce its presence here the same way the manifest games are.
     const yamlPath = `casino/${seasonId}/${missionId}/${uid}.yaml`;
-    const [yamlExists] = await casinoBucket().file(yamlPath).exists();
+    const [yamlExists] = await (0, yamlStore_1.yamlBucket)().file(yamlPath).exists();
     if (!yamlExists)
         throw new https_1.HttpsError('failed-precondition', 'Attach your Archipelago config (.yaml) before you can lock in.');
     const choice = (0, casinoEngine_1.deckChoiceOf)(seat);
@@ -2511,14 +2519,10 @@ exports.resubmitCasinoYaml = (0, https_1.onCall)(async (request) => {
     if (mission.state !== 'forming' && !denied)
         throw new https_1.HttpsError('failed-precondition', 'This table is locked in — only a denied config can be resubmitted.');
     const yamlPath = `casino/${seasonId}/${missionId}/${uid}.yaml`;
-    const [exists] = await casinoBucket().file(yamlPath).exists();
+    const [exists] = await (0, yamlStore_1.yamlBucket)().file(yamlPath).exists();
     if (!exists)
         throw new https_1.HttpsError('failed-precondition', 'Attach your Archipelago config (.yaml) to resubmit.');
-    const updates = {
-        [(0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${uid}/yamlDenied`)]: null,
-        [(0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${uid}/yamlDeniedReason`)]: null,
-        [(0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${uid}/yamlDeniedAt`)]: null,
-    };
+    const updates = (0, yamlStore_1.yamlDenyClears)((0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${uid}`));
     const clip = (s, n) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
     if (keepUids) {
         // ── Card-change re-lock ──────────────────────────────────────────────────
@@ -2882,23 +2886,10 @@ exports.holdemFold = (0, https_1.onCall)(async (request) => {
     return { folded: true, tableReset: remaining.length === 0 };
 });
 // ── Admin callables ───────────────────────────────────────────────────────────
-async function requireAdmin(uid) {
-    const db = (0, database_2.getDatabase)();
-    const snap = await db.ref('config/adminId').get();
-    if (!snap.exists() || snap.val() !== uid)
-        throw new https_1.HttpsError('permission-denied', 'Admin only.');
-}
-// The Storage bucket, resolved from the Functions runtime config (initializeApp()
-// carries no storageBucket option, so ask for it explicitly).
-function casinoBucket() {
-    try {
-        const cfg = JSON.parse(process.env.FIREBASE_CONFIG ?? '{}');
-        return cfg.storageBucket ? (0, storage_1.getStorage)().bucket(cfg.storageBucket) : (0, storage_1.getStorage)().bucket();
-    }
-    catch {
-        return (0, storage_1.getStorage)().bucket();
-    }
-}
+//
+// `requireAdmin` lives in seasonPaths.ts and the Storage half of the config
+// workflow (bucket, file listing, the deny flags) in yamlStore.ts, so the S2
+// challenge callables in challengeYaml.ts share both with the casino's.
 // Admin: fetch every uploaded Slot-Fill YAML for a mission so the host can verify
 // and generate the Archipelago room. Storage rules are owner-only (they can't
 // read the RTDB adminId), so admin access goes through the Admin SDK here, which
@@ -2907,7 +2898,7 @@ function casinoBucket() {
 exports.adminGetCasinoYamls = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, seasonId: reqSeason } = request.data;
     if (!missionId)
         throw new https_1.HttpsError('invalid-argument', 'Missing missionId.');
@@ -2919,23 +2910,13 @@ exports.adminGetCasinoYamls = (0, https_1.onCall)(async (request) => {
     ]);
     const mission = (mSnap.exists() ? mSnap.val() : hSnap.exists() ? hSnap.val() : null);
     const nameOf = (uid) => mission?.participants?.[uid]?.playerName ?? uid;
-    const prefix = `casino/${seasonId}/${missionId}/`;
-    const [files] = await casinoBucket().getFiles({ prefix });
-    const yamls = [];
-    for (const f of files) {
-        if (!f.name.endsWith('.yaml'))
-            continue;
-        const uid = f.name.slice(prefix.length).replace(/\.yaml$/, '');
-        const [buf] = await f.download();
-        yamls.push({ uid, playerName: nameOf(uid), text: buf.toString('utf8') });
-    }
-    yamls.sort((a, b) => a.playerName.localeCompare(b.playerName));
+    const yamls = await (0, yamlStore_1.readYamlFiles)(`casino/${seasonId}/${missionId}/`, nameOf);
     return { yamls };
 });
 exports.adminGetCasinoHands = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, seasonId: reqSeason } = request.data;
     if (!missionId)
         throw new https_1.HttpsError('invalid-argument', 'Missing missionId.');
@@ -3004,7 +2985,7 @@ exports.adminGetCasinoHands = (0, https_1.onCall)(async (request) => {
 exports.adminDenyCasinoYaml = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, playerId, reason, seasonId: reqSeason } = request.data;
     if (!missionId || !playerId)
         throw new https_1.HttpsError('invalid-argument', 'Missing parameters.');
@@ -3021,12 +3002,7 @@ exports.adminDenyCasinoYaml = (0, https_1.onCall)(async (request) => {
     if (!mission.participants?.[playerId])
         throw new https_1.HttpsError('not-found', 'Player not seated at this table.');
     await deleteSeatYaml(seasonId, missionId, playerId);
-    const reasonTxt = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
-    await db.ref().update({
-        [(0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${playerId}/yamlDenied`)]: true,
-        [(0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${playerId}/yamlDeniedReason`)]: reasonTxt || null,
-        [(0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${playerId}/yamlDeniedAt`)]: Date.now(),
-    });
+    await db.ref().update((0, yamlStore_1.yamlDenyUpdates)((0, seasonPaths_1.sp)(seasonId, `missions/${missionId}/participants/${playerId}`), reason, Date.now()));
     return { ok: true };
 });
 // Admin: remove ONE committed card (and its slot) from a casino seat, recomputing
@@ -3057,7 +3033,7 @@ exports.adminDenyCasinoYaml = (0, https_1.onCall)(async (request) => {
 exports.adminRemoveCasinoSlot = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, playerId, slotIndex, mode, seasonId: reqSeason } = request.data;
     if (!missionId || !playerId || typeof slotIndex !== 'number' || !Number.isInteger(slotIndex))
         throw new https_1.HttpsError('invalid-argument', 'Missing missionId, playerId or slotIndex.');
@@ -3166,7 +3142,7 @@ exports.adminRemoveCasinoSlot = (0, https_1.onCall)(async (request) => {
 exports.adminReleaseClaimableSlot = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, slotKey, seasonId: reqSeason } = request.data;
     if (!missionId || !slotKey)
         throw new https_1.HttpsError('invalid-argument', 'Missing missionId or slotKey.');
@@ -3194,7 +3170,7 @@ exports.adminReleaseClaimableSlot = (0, https_1.onCall)(async (request) => {
 exports.adminVoidCasinoSeat = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, playerId, seasonId: reqSeason } = request.data;
     if (!missionId || !playerId)
         throw new https_1.HttpsError('invalid-argument', 'Missing missionId or playerId.');
@@ -3255,7 +3231,7 @@ exports.adminVoidCasinoSeat = (0, https_1.onCall)(async (request) => {
 exports.adminSetPlayerDisabled = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { playerId, disabled, seasonId: reqSeason } = request.data;
     if (!playerId || typeof disabled !== 'boolean')
         throw new https_1.HttpsError('invalid-argument', 'Missing playerId or disabled flag.');
@@ -3316,7 +3292,7 @@ async function allSeasonIds(db) {
 exports.adminBanDiscordId = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { discordId: rawId, reason } = request.data;
     if (!rawId)
         throw new https_1.HttpsError('invalid-argument', 'Missing discordId.');
@@ -3374,7 +3350,7 @@ exports.adminBanDiscordId = (0, https_1.onCall)(async (request) => {
 exports.adminUnbanDiscordId = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { discordId: rawId } = request.data;
     if (!rawId)
         throw new https_1.HttpsError('invalid-argument', 'Missing discordId.');
@@ -3387,7 +3363,7 @@ exports.adminUnbanDiscordId = (0, https_1.onCall)(async (request) => {
 exports.adminKickMissionParticipant = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, playerId, seasonId: reqSeason } = request.data;
     if (!missionId || !playerId)
         throw new https_1.HttpsError('invalid-argument', 'Missing parameters.');
@@ -3488,7 +3464,7 @@ exports.adminKickMissionParticipant = (0, https_1.onCall)(async (request) => {
 exports.adminForceDeploy = (0, https_1.onCall)(async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Not signed in.');
-    await requireAdmin(request.auth.uid);
+    await (0, seasonPaths_1.requireAdmin)(request.auth.uid);
     const { missionId, seasonId: reqSeason } = request.data;
     if (!missionId)
         throw new https_1.HttpsError('invalid-argument', 'Missing missionId.');
@@ -4233,4 +4209,9 @@ exports.fetchCheeseDetails = (0, https_1.onCall)(async (request) => {
 var challengeJoin_1 = require("./challengeJoin");
 Object.defineProperty(exports, "joinChallenge", { enumerable: true, get: function () { return challengeJoin_1.joinChallenge; } });
 Object.defineProperty(exports, "claimChallengeSlot", { enumerable: true, get: function () { return challengeJoin_1.claimChallengeSlot; } });
+// The host's challenge config workflow — download / deny / resubmit (map plan 0.5.4).
+var challengeYaml_1 = require("./challengeYaml");
+Object.defineProperty(exports, "adminGetChallengeYamls", { enumerable: true, get: function () { return challengeYaml_1.adminGetChallengeYamls; } });
+Object.defineProperty(exports, "adminDenyChallengeYaml", { enumerable: true, get: function () { return challengeYaml_1.adminDenyChallengeYaml; } });
+Object.defineProperty(exports, "resubmitChallengeYaml", { enumerable: true, get: function () { return challengeYaml_1.resubmitChallengeYaml; } });
 //# sourceMappingURL=index.js.map

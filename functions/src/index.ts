@@ -4,7 +4,6 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getDatabase, ServerValue } from 'firebase-admin/database';
-import { getStorage } from 'firebase-admin/storage';
 import { defineSecret } from 'firebase-functions/params';
 import {
   type DeckCard, type CasinoStats, type GambitDef, type GambitCard, type CasinoDeckChoice, type CasinoGame,
@@ -21,9 +20,11 @@ import {
   finaleOwnGold, finaleSeatGold, sumStars, starsFor, finaleBoardRefusal, repickPool, repickLockedCount,
 } from './casinoEngine';
 import {
-  sp, secret, getConfig, seasonInfo, seasonBoard, BOARD_HAS_BOSS, isDraftSeason, resolveWriteSeason, tickableSeasons,
+  sp, secret, getConfig, seasonInfo, seasonBoard, BOARD_HAS_BOSS, isDraftSeason, resolveWriteSeason,
+  tickableSeasons, requireAdmin,
   type SeasonShell,
 } from './seasonPaths';
+import { yamlBucket, readYamlFiles, deleteYamlObject, yamlDenyUpdates, yamlDenyClears } from './yamlStore';
 import { normalizeGameName, gameKey, handleKey, apSlotKey } from './profileKeys';
 
 // Season gold economy — MUST mirror CASINO_START_GOLD / CASINO_GOLD_FLOOR /
@@ -1366,7 +1367,7 @@ function makeClaimEntry(
 // has left the table or been rejected. Storage lives outside the RTDB update, so this
 // is awaited separately; `ignoreNotFound` makes it a safe no-op when nothing was uploaded.
 async function deleteSeatYaml(seasonId: string, missionId: string, uid: string): Promise<void> {
-  await casinoBucket().file(`casino/${seasonId}/${missionId}/${uid}.yaml`).delete({ ignoreNotFound: true });
+  await deleteYamlObject(`casino/${seasonId}/${missionId}/${uid}.yaml`);
 }
 
 // ── Player callables ──────────────────────────────────────────────────────────
@@ -2696,7 +2697,7 @@ export const lockFinaleResult = onCall(async (request) => {
 
   // The config is the submission, exactly as at every other table.
   const yamlPath = `casino/${seasonId}/${missionId}/${uid}.yaml`;
-  const [yamlExists] = await casinoBucket().file(yamlPath).exists();
+  const [yamlExists] = await yamlBucket().file(yamlPath).exists();
   if (!yamlExists)
     throw new HttpsError('failed-precondition', 'Attach your Archipelago config (.yaml) before you can lock in.');
 
@@ -2957,7 +2958,7 @@ export const lockCasinoResult = onCall(async (request) => {
   // an attached Archipelago YAML. It is uploaded (owner-scoped) client-side before
   // this call, so enforce its presence here the same way the manifest games are.
   const yamlPath = `casino/${seasonId}/${missionId}/${uid}.yaml`;
-  const [yamlExists] = await casinoBucket().file(yamlPath).exists();
+  const [yamlExists] = await yamlBucket().file(yamlPath).exists();
   if (!yamlExists)
     throw new HttpsError('failed-precondition', 'Attach your Archipelago config (.yaml) before you can lock in.');
 
@@ -3053,14 +3054,10 @@ export const resubmitCasinoYaml = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'This table is locked in — only a denied config can be resubmitted.');
 
   const yamlPath = `casino/${seasonId}/${missionId}/${uid}.yaml`;
-  const [exists] = await casinoBucket().file(yamlPath).exists();
+  const [exists] = await yamlBucket().file(yamlPath).exists();
   if (!exists) throw new HttpsError('failed-precondition', 'Attach your Archipelago config (.yaml) to resubmit.');
 
-  const updates: Record<string, unknown> = {
-    [sp(seasonId, `missions/${missionId}/participants/${uid}/yamlDenied`)]:       null,
-    [sp(seasonId, `missions/${missionId}/participants/${uid}/yamlDeniedReason`)]: null,
-    [sp(seasonId, `missions/${missionId}/participants/${uid}/yamlDeniedAt`)]:     null,
-  };
+  const updates: Record<string, unknown> = yamlDenyClears(sp(seasonId, `missions/${missionId}/participants/${uid}`));
 
   const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
 
@@ -3437,24 +3434,10 @@ export const holdemFold = onCall(async (request) => {
 });
 
 // ── Admin callables ───────────────────────────────────────────────────────────
-
-async function requireAdmin(uid: string): Promise<void> {
-  const db   = getDatabase();
-  const snap = await db.ref('config/adminId').get();
-  if (!snap.exists() || snap.val() !== uid)
-    throw new HttpsError('permission-denied', 'Admin only.');
-}
-
-// The Storage bucket, resolved from the Functions runtime config (initializeApp()
-// carries no storageBucket option, so ask for it explicitly).
-function casinoBucket() {
-  try {
-    const cfg = JSON.parse(process.env.FIREBASE_CONFIG ?? '{}') as { storageBucket?: string };
-    return cfg.storageBucket ? getStorage().bucket(cfg.storageBucket) : getStorage().bucket();
-  } catch {
-    return getStorage().bucket();
-  }
-}
+//
+// `requireAdmin` lives in seasonPaths.ts and the Storage half of the config
+// workflow (bucket, file listing, the deny flags) in yamlStore.ts, so the S2
+// challenge callables in challengeYaml.ts share both with the casino's.
 
 // Admin: fetch every uploaded Slot-Fill YAML for a mission so the host can verify
 // and generate the Archipelago room. Storage rules are owner-only (they can't
@@ -3478,17 +3461,7 @@ export const adminGetCasinoYamls = onCall(async (request) => {
   const mission = (mSnap.exists() ? mSnap.val() : hSnap.exists() ? hSnap.val() : null) as GMMission | null;
   const nameOf = (uid: string) => mission?.participants?.[uid]?.playerName ?? uid;
 
-  const prefix = `casino/${seasonId}/${missionId}/`;
-  const [files] = await casinoBucket().getFiles({ prefix });
-
-  const yamls: { uid: string; playerName: string; text: string }[] = [];
-  for (const f of files) {
-    if (!f.name.endsWith('.yaml')) continue;
-    const uid = f.name.slice(prefix.length).replace(/\.yaml$/, '');
-    const [buf] = await f.download();
-    yamls.push({ uid, playerName: nameOf(uid), text: buf.toString('utf8') });
-  }
-  yamls.sort((a, b) => a.playerName.localeCompare(b.playerName));
+  const yamls = await readYamlFiles(`casino/${seasonId}/${missionId}/`, nameOf);
   return { yamls };
 });
 
@@ -3616,12 +3589,9 @@ export const adminDenyCasinoYaml = onCall(async (request) => {
 
   await deleteSeatYaml(seasonId, missionId, playerId);
 
-  const reasonTxt = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
-  await db.ref().update({
-    [sp(seasonId, `missions/${missionId}/participants/${playerId}/yamlDenied`)]:       true,
-    [sp(seasonId, `missions/${missionId}/participants/${playerId}/yamlDeniedReason`)]: reasonTxt || null,
-    [sp(seasonId, `missions/${missionId}/participants/${playerId}/yamlDeniedAt`)]:     Date.now(),
-  });
+  await db.ref().update(
+    yamlDenyUpdates(sp(seasonId, `missions/${missionId}/participants/${playerId}`), reason, Date.now()),
+  );
   return { ok: true };
 });
 
@@ -4928,3 +4898,5 @@ export const fetchCheeseDetails = onCall(async (request) => {
 
 // S2 challenge joins — see src/challengeJoin.ts (map plan 0.5.2).
 export { joinChallenge, claimChallengeSlot } from "./challengeJoin";
+// The host's challenge config workflow — download / deny / resubmit (map plan 0.5.4).
+export { adminGetChallengeYamls, adminDenyChallengeYaml, resubmitChallengeYaml } from "./challengeYaml";

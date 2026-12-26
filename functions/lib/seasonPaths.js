@@ -1,12 +1,15 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.BOARD_HAS_BOSS = void 0;
 exports.sp = sp;
 exports.secret = secret;
 exports.getConfig = getConfig;
 exports.seasonInfo = seasonInfo;
+exports.seasonBoard = seasonBoard;
 exports.isDraftSeason = isDraftSeason;
 exports.tickableSeasons = tickableSeasons;
 exports.resolveWriteSeason = resolveWriteSeason;
+exports.requireAdmin = requireAdmin;
 const database_1 = require("firebase-admin/database");
 const https_1 = require("firebase-functions/v2/https");
 /** `sp(id, 'tiles/D3')` → `seasons/{id}/tiles/D3`. */
@@ -35,6 +38,17 @@ function seasonInfo(config, seasonId) {
         return { status: 'draft', shell: draft.shell };
     return null;
 }
+/**
+ * The board a season plays on, or null for a season the config doesn't know.
+ * An entry with no `board` field is `s1` — every entry predating the field is
+ * an S1-geometry season. Mirrors the client's `resolveSeason`.
+ */
+function seasonBoard(config, seasonId) {
+    const entry = config.seasonList?.[seasonId] ?? config.draftSeasons?.[seasonId];
+    return entry ? (entry.board ?? 's1') : null;
+}
+/** Mirrors `BOARD_SPECS[id].hasBoss` in src/lib/board.ts — change both. */
+exports.BOARD_HAS_BOSS = { s1: true, s2: false };
 /** True when the season is a draft — used to suppress profile writes. */
 async function isDraftSeason(seasonId, db = (0, database_1.getDatabase)()) {
     const config = await getConfig(db);
@@ -87,5 +101,15 @@ async function resolveWriteSeason(uid, requestedSeasonId, db = (0, database_1.ge
     if (info.status === 'archived' && !isAdmin)
         throw new https_1.HttpsError('failed-precondition', 'Season is archived.');
     return { seasonId, status: info.status, shell: info.shell };
+}
+/**
+ * Throws unless `uid` is the global admin (`config/adminId`). Lives here rather
+ * than in index.ts so callables in their own modules (challengeYaml.ts) can share
+ * it without importing index.ts, which re-exports them.
+ */
+async function requireAdmin(uid, db = (0, database_1.getDatabase)()) {
+    const snap = await db.ref('config/adminId').get();
+    if (!snap.exists() || snap.val() !== uid)
+        throw new https_1.HttpsError('permission-denied', 'Admin only.');
 }
 //# sourceMappingURL=seasonPaths.js.map

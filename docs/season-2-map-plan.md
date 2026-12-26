@@ -37,15 +37,15 @@ that contradicts them.
 | 10 | **All current feats retire.** The four YAML feats are replaced by companions; Mentor / Treasurer / Seeker are retired pending rework. **Advisor** (mission claim capacity 2) becomes an S2 level-up reward, mirroring S1's adventurer grants. "+1 companion party slot" becomes a future feat. |
 | 11 | Companion party is a **per-mission snapshot**, locked when the tile/mission goes `inprogress`. |
 | 12 | Battle/Puzzle typing for companion effects: **elite counts as Battle**; missions are untyped; dungeon/tower interiors carry their own battle/puzzle/elite tiles and type normally when they ship. |
-| 13 | **Field Work is a real Guildmaster Mission** (an actual Archipelago), rethemed as *exploring the fields* for companions. The two-creature choice is the completion reward. |
+| 13 | **Into the Wilds is a real Guildmaster Mission** (an actual Archipelago), rethemed as *venturing into the wilds* for companions. The two-creature choice is the completion reward. |
 | 14 | Companions earn XP from **both** tile Challenges and Guildmaster Missions. |
 | 15 | `Math.round`; companion percentages stack **additively** with every other bonus. |
 | 16 | **Check Count** raises **both** the global 2,000-check YAML ceiling **and** the `agile` trait cap. It does **not** affect `sturdy`. |
 | 17 | Shops collapse to **one global shop**; the expanded equipment/consumable system is a future design. |
 | 18 | The **Casino district swaps the landing view** to a casino landing (like the S1.5 landing) where players pick a table — it is not a modal. |
-| 19 | Town Hall holds the normal missions; **Casino and Field Work missions live in their own districts**. Districts are **visible but not clickable** when logged out. |
+| 19 | Town Hall holds the normal missions; **Casino and Into the Wilds missions live in their own districts**. Districts are **visible but not clickable** when logged out. |
 | 20 | Companion sprites keep their **numeric ids** as the stable DB key; files may be renamed to slugs on disk. |
-| 21 | **Three phases**: Phase 1 = board + districts; Phase 2 = companions + Field Work; Phase 3 = dungeons + Tower. All inside the same draft season. |
+| 21 | **Three phases**: Phase 1 = board + districts; Phase 2 = companions + Into the Wilds; Phase 3 = dungeons + Tower. All inside the same draft season. |
 | 22 | The S2 gold-seed migration is **deferred** — it lands with the rest of the S2 launch checklist, not here. |
 | 23 | **Tower reuses the S1 boss color** (it holds the season's goal tile). **Castle inherits the vacated town rung.** **Dungeon is the only new color token** — Arcane Violet, tuned per theme (§1.2a). |
 | 24 | **Tower distance band is 8, not 9.** On a 6×7 board the maximum Manhattan distance from D6 is 8 — solving `\|r−5\|+\|c−3\| = 8` yields exactly **A1 and G1**, preserving the "seeded pick of two top corners" structure. |
@@ -63,7 +63,10 @@ that contradicts them.
 | 36 | **A dungeon is a CONTAINER, not a world.** Each interior challenge settles on its own — *every slot Goaled/Done*, the same rule as a mission. The dungeon groups them for progress display only. |
 | 37 | **`goldTopUpLog` does not carry into S2.** Gold top-ups are a casino invention: S2 challenges and several missions cost nothing to join, so there is no artificial inflation to correct. Chest payouts therefore need no money-in audit entry. |
 
-### Decisions made while planning (flagging for confirmation)
+### Decisions made while planning — CONFIRMED (2026-12-20)
+
+All four were confirmed in review; the Into the Wilds fee was **changed** from the
+original proposal (refund → no refund).
 
 - **`players/{uid}/party` survives as a *default* party** that pre-fills each new
   join; the authoritative per-challenge value is the snapshot on the
@@ -77,8 +80,19 @@ that contradicts them.
 - **`typeKey` is persisted onto each tile record** in S2. Today the type is
   derived from the seed at runtime, which means the DB rules can't see it —
   and the "no joining a dungeon" restriction needs server-side enforcement.
-- **Field Work's 500 GP is charged at enlist and refunded on stand-down**,
-  matching casino ante semantics.
+- **Into the Wilds' 500 GP is charged at enlist and is NOT refunded** — not on
+  stand-down, not on any removal. It is the price of running the challenge and
+  earning its reward (a new companion and the permanent bonus it brings), not a
+  deposit. This is what casino ante semantics actually are: the ante is forfeited
+  on stand-down and fold, never returned. (The original proposal here said
+  "refunded on stand-down, matching casino ante semantics", which contradicted
+  itself.) An individual case that warrants it is comped by hand via
+  🪙 Adjust Gold.
+- **Renamed: "Field Work" → "Into the Wilds"** (icon 🌿, type key `'wilds'`).
+  The activity is searching the brush for creatures, not farming, and the old
+  name and its 🌾 both read as agriculture. The Barn **district** keeps its
+  existing `fields` key — that is a separate, already-shipped identifier (the
+  `districtView` value), not the mission type.
 
 ---
 
@@ -223,7 +237,7 @@ casino-shell-only; S2 is a MAP season that runs tables in its Casino district, s
 the casino block no longer returns early and a map season falls through into the
 basic/patrol bootstrap as well. Keyed on `!activeBoard().hasTowns`, the same
 districts predicate `App` and `ShopsPage` use. The casino-shell path is behaviourally
-unchanged. (Field Work joins in Phase 2.)
+unchanged. (Into the Wilds joins in Phase 2.)
 
 **MapPage needed nothing.** The plan listed board-driven dimensions, a tile-type
 editor gaining the new types, and an S1-only boss-trait editor. On inspection
@@ -408,6 +422,8 @@ those first would be wasted work. This is also the first slice needing a
 | Phase 2 — Companions | not started |
 | Phase 3 — Dungeons & Tower | not started |
 | Traits Phase B (generation) / C (UI) | blocked on open questions 1 and 2 |
+| §0.5.10 Non-casino mission configs (Basic / Patrol / Into the Wilds) | **held** with the `enlistInMission` change; still collected by Discord today |
+| Outskirts missions | **design pending** — see [Outskirts missions](#outskirts-missions--design-pending) |
 
 **PHASE 1 IS COMPLETE.** The remaining work is Phase 2 (Companions), Phase 3
 (Dungeons & the Tower) and traits Phase B/C.
@@ -442,8 +458,22 @@ those first would be wasted work. This is also the first slice needing a
 modifiers, the Sorcerer's loadout + orb interaction, and equipment↔traits. Traits
 B/C wait on the first two; nothing else does.
 
+**Design work to be done** — the open design items across the season, in one
+place:
+
+- **Traits** — the three open questions above (traits plan §10).
+- **Level curve and the Advisor** — `ADVISOR_LEVELS` is an empty placeholder
+  (§1.10), and the S2 feat curve is under [Deferred](#deferred-future-designs).
+- **Economy retune** — XP/GP for a ~145-challenge season (see
+  [Economy notes](#economy-notes-inputs-to-the-deferred-balance-pass)).
+- **Content authoring** — companion roster, dungeon interiors (§3.2).
+- **Outskirts missions** — what they are, which rules they bend, and how a
+  player-run table counts. See
+  [Outskirts missions](#outskirts-missions--design-pending).
+
 **Hold until the casino season winds down**: the `decayHours` plumbing (§2.6),
-the YAML check on `enlistInMission` (§0.5), and the G2 reclaim fix (§2.7a).
+the YAML check on `enlistInMission` (§0.5.10 — config-at-enlist for every
+non-casino mission), and the G2 reclaim fix (§2.7a).
 
 ---
 
@@ -452,7 +482,7 @@ the YAML check on `enlistInMission` (§0.5), and the G2 reclaim fix (§2.7a).
 **Every** S2 challenge and mission collects an Archipelago config at join. This
 is the biggest process win from S1.5 and it generalises to the whole season.
 Specced once here because all three phases depend on it: Phase 1 (surface tile
-joins), Phase 2 (Field Work enlist), Phase 3 (dungeon/Tower interior joins).
+joins), Phase 2 (Into the Wilds enlist), Phase 3 (dungeon/Tower interior joins).
 
 **Casino timing is unchanged.** Casino collects at the `manifest` phase, not at
 enlist, because the games depend on which cards were committed. Nothing in this
@@ -540,6 +570,68 @@ Generalised from the casino equivalents, which keep working unchanged:
 `TileAdventurer` gains `yamlDenied` / `yamlDeniedReason` / `yamlDeniedAt`, which
 `GMParticipant` already carries. The admin ⛔ becomes available on any challenge
 or mission, not just casino seats.
+
+> **SHIPPED (2026-12-20) for challenges — as three challenge callables, not one
+> generalised set.** `adminGetChallengeYamls` / `adminDenyChallengeYaml` /
+> `resubmitChallengeYaml` (`functions/src/challengeYaml.ts`) sit beside the
+> casino's three rather than replacing them. The casino's are not
+> kind-parameterised: they read the legacy `casino/**` path and carry the card
+> re-pick, the finale, `goldSwing` and pot weight. Folding both into one
+> `{ kind, containerId }` signature would have put a casino branch in every
+> line. What IS shared is the substance, so the two cannot drift:
+>
+> - **Server** — `functions/src/yamlStore.ts` holds the bucket, the
+>   list-and-read (`readYamlFiles`), the delete (`deleteYamlObject`) and the
+>   deny flag writes (`yamlDenyUpdates` / `yamlDenyClears`). All six callables
+>   use it. `requireAdmin` moved to `seasonPaths.ts` so the new module could
+>   import it.
+> - **Host UI** — the casino's `CasinoYamlDownload` became
+>   `admin/YamlReview.tsx`'s `YamlReviewPanel`, rendered by both the mission card
+>   and the challenge card. The screening (PB / blanket / caps), the NEW/OLD
+>   badges, the per-file and `.zip` downloads and the ⛔ deny are one
+>   implementation. Each card passes in only its loader, its deny, its roster and
+>   the roster's wording.
+> - **Predicates** — `seatOwesConfig` takes a `ConfigSeat` (a structural pick),
+>   so a `TileAdventurer` goes through the casino's own rule.
+>   `tileSeatsAwaitingConfig` / `tileConfigsBlockRoom` mirror
+>   `seatsAwaitingConfig` / `outstandingConfigsBlockRoom`. A challenge FILLS
+>   rather than decaying, so "full" is `required`.
+> - **NEW/OLD corpus** — `sourcedGameLists` now also counts challenge rooms (a
+>   linked live room or a completed one: adventurer, public and claimable slots,
+>   dated by `linkedAt`). A game fetched for a table no longer reads NEW on a
+>   challenge, and the reverse.
+>
+> Behaviour worth knowing:
+>
+> - **Historical files show, but are not deniable.** Per §0.5.8, a kick keeps
+>   the file, so the list can hold a config whose owner is no longer on the
+>   tile. Those rows are tagged **LEFT**: denying one would prompt nobody.
+> - **Resubmit redeclares the slots.** A deny often means "that game can't be in
+>   this room", so the player resubmits through the join form in resubmit mode
+>   (`ConfigResubmit` under their own adventurer, in both the available and
+>   in-progress lightboxes). The rules match the casino's: free while the
+>   challenge is `available` (self-tweak), and only while a config is owed once
+>   it is `inprogress`. Old and new slots pair by position
+>   (`resubmitSlots.ts`):
+>   - an unchanged slot keeps its status, timers, notes and host-typed details;
+>   - every slot is stamped with the adventurer's `room` on a bifurcated tile;
+>   - a changed one keeps only what belongs to the position (merc, admin
+>     bonuses);
+>   - shedding a merc, or mercing out every slot, is refused rather than done
+>     silently;
+>   - a claimant has nothing to resubmit.
+> - **The rules pin the markers.** The owner can write the adventurer entry, so
+>   `yamlAt` and the three deny fields are pinned in the `$advId` `.validate`.
+>   Without that, a player could clear their own deny, or fake a submit, with
+>   one client write.
+> - **Self-recall deletes the file** (`recallAdventurer`, best-effort, after the
+>   RTDB write). A kick still does not.
+>
+> **Still open:** non-casino missions (§0.5.10), which wait on the held YAML
+> check on `enlistInMission`; their card shows no panel until they collect
+> configs. There
+> is also still **no deploy gate**: an owed config shows red and blocks nothing,
+> exactly as at a casino table before the room is generated.
 
 ### 0.5.8 Claimable slots are exempt — they are live worlds
 
@@ -645,7 +737,7 @@ board's "who am I waiting on" roster. **Both assume casino**, and universal
 YAML-at-join breaks them in two ways:
 
 1. **`seatsAwaitingConfig` early-returns `[]` for any non-casino mission.** Once
-   Patrol, Basic Training and Field Work all collect configs, that gate is
+   Patrol, Basic Training and Into the Wilds all collect configs, that gate is
    simply wrong and must widen to every type.
 2. **`seatOwesConfig` keys "has submitted" off `played`** — a casino-only flag
    set when a seat locks its hand. A non-casino participant never sets it, so
@@ -661,6 +753,58 @@ With that marker, `seatOwesConfig` generalises cleanly: **denied → owes; marke
 present → doesn't owe; all-slots-`claimed` → doesn't owe** (the pure-claimant
 case, which §0.5.8 exempts from YAML entirely). `played` stops being load-bearing
 and stays a casino display detail.
+
+### 0.5.10 Non-casino missions — config at enlist (HELD)
+
+**Today, Basic Training, Patrol and Into the Wilds collect no config in-app.**
+They still run the S1 way:
+
+- `enlistInMission` writes a bare participant record: no slots, no file check,
+  no `yamlAt`.
+- The player's mission card tells them to post their YAML in the RPelago
+  Discord thread.
+- The host types their slots in by hand (`MissionParticipantSlots` →
+  `adminSetParticipantSlots`).
+
+No file is stored, so there is nothing for the host to download, screen or deny.
+The `yaml/{seasonId}/mission/{missionId}/` folder (§0.5.3) is defined but
+nothing writes to it.
+
+**Why it is held:** it changes `enlistInMission`, which every casino table also
+runs. That needs a functions deploy against a live casino season. Do it once the
+casino season winds down.
+
+**What it takes.** Almost all of it is the challenge work (§0.5.4) pointed at a
+mission:
+
+1. **Enlist collects the config.** A non-casino enlist opens `JoinChallengeForm`
+   (minus the adventurer step, as in resubmit mode), uploading to the `mission`
+   folder. `enlistInMission` then:
+   - checks the object exists (`assertYamlAttached`);
+   - validates the slots (`cleanSlots` / `assertSlotsValid`);
+   - writes `slots` + `yamlAt` in the same update as the seat.
+
+   Into the Wilds' 500 GP charge (§2.6) goes in that same call.
+2. **Host review.** `adminGetMissionYamls` / `adminDenyMissionYaml` /
+   `resubmitMissionYaml`, built from `yamlStore` and `mergeResubmittedSlots`
+   exactly as the challenge three are. `MissionsPage` then renders
+   `YamlReviewPanel` for every mission type, not just casino. The player's
+   resubmit lives on their own seat in `GuildmasterMissions`, the way
+   `ConfigResubmit` sits under a challenge adventurer.
+3. **Lift the casino-only scopes.** `missionPendingAction` limits all three of
+   its config arms to casino: forming `configs`, in-progress `denied` and
+   in-progress `configs`. That is because no non-casino seat carries `yamlAt`
+   yet. The scopes come off in this same change, and seats enlisted before it
+   need handling. Either:
+   - date-gate the scopes on the switch; or
+   - backfill `yamlAt` on every live non-casino seat at deploy.
+
+   Without one of these, every Patrol already in flight reads as owing a config.
+4. **Replace the Discord prompt.** Remove the "send your YAML in the thread"
+   text from the mission card.
+
+**Kick still keeps the file** (§0.5.8). Stand-down and self-removal delete it,
+mirroring `deleteSeatYaml`.
 
 ### 0.5.6 Tests
 
@@ -1101,7 +1245,7 @@ canonical and are S2's casino baseline — nothing in this plan retunes them, an
   `SectionBoss` → `SectionTower`; `SectionShop` updated; new `SectionDistricts`;
   `SectionFeats` removed.
 - **`seedInitialMissions`** — seeds Basic Training + Patrol + the casino tables
-  for S2; Field Work joins in Phase 2.
+  for S2; Into the Wilds joins in Phase 2.
 
 ---
 
@@ -1225,12 +1369,12 @@ second round-trip, no partial state.
 - Once `inprogress`, the snapshot is frozen; the panel shows it read-only with
   each pet's live contribution.
 
-### 2.6 Field Work mission
+### 2.6 Into the Wilds mission
 
-`MISSION_DEFS.fields` — a normal Guildmaster Mission with an Archipelago:
+`MISSION_DEFS.wilds` — a normal Guildmaster Mission with an Archipelago:
 
 ```
-type: 'fields', label: 'Into the Fields', icon: '🌾'
+type: 'wilds', label: 'Into the Wilds', icon: '🌿'
 baseMax: 6, xp: 60, gp: 60, traits: null, decayHours: 30
 release: 'on', collect: 'off', hint: 10
 special: false, repeatable: true
@@ -1239,7 +1383,7 @@ companionReward: true
 ```
 
 `baseMax 6` / `decayHours 30` — a faster decay than Casino's 36h on a comparable
-cohort, so Field Work rolls over quickly and the ten runs a full collection needs
+cohort, so Into the Wilds rolls over quickly and the ten runs a full collection needs
 stay reachable (§Economy notes).
 
 > **`decayHours` is dead code today — this needs plumbing first.** Both
@@ -1248,8 +1392,8 @@ stay reachable (§Economy notes).
 > ([functions/src/index.ts:849](../functions/src/index.ts#L849)) are hardcoded
 > ternaries — `m.type === 'casino' ? 36h : 24h`. **Nothing reads
 > `MISSION_DEFS.*.decayHours`**, which is why all three defs say `24` while the
-> casino actually decays at 36h. Writing `decayHours: 30` into the `fields` def
-> would silently do nothing and Field Work would decay at 24h.
+> casino actually decays at 36h. Writing `decayHours: 30` into the `wilds` def
+> would silently do nothing and Into the Wilds would decay at 24h.
 >
 > Fix: **stamp `decayHours` onto the mission record** in `gmFreshMission` /
 > `freshMission` (add it to `GMMission`, which doesn't carry it today) and have
@@ -1264,7 +1408,7 @@ stay reachable (§Economy notes).
 > | Type | `decayHours` |
 > |------|--------------|
 > | `casino` | **36** |
-> | `fields` | **30** |
+> | `wilds` | **30** |
 > | `basic` / `patrol` | **24** |
 >
 > ⚠️ **`MISSION_DEFS.casino.decayHours` currently says `24` and is wrong** — it
@@ -1277,16 +1421,17 @@ stay reachable (§Economy notes).
 > `m.decayHours ?? (m.type === 'casino' ? 36 : 24)`. A flat `?? 24` would
 > accelerate decay on every casino table already in flight.
 
-- `GMMissionType` gains `'fields'`.
+- `GMMissionType` gains `'wilds'`.
 - **YAML at enlist** per §0.5 — `enlistInMission` is already a callable, so this
   is a Storage-existence check plus slot validation alongside the 500 GP gate.
 - **One cohort open at a time, respawning on deploy — inherited, not built.**
   `deployMission` already spawns a same-type replacement at `series + 1` for
   every non-casino type (only casino takes the special least-represented-game
-  path). Field Work gets Patrol's exact lifecycle for free; the only work is
+  path). Into the Wilds gets Patrol's exact lifecycle for free; the only work is
   seeding the first cohort in `seedInitialMissions`.
-- `enlistInMission` (callable) validates ≥500 GP and deducts it; refunded by
-  `standDownFromMission`. Same shape as the casino ante gate.
+- `enlistInMission` (callable) validates ≥500 GP and deducts it. **No refund** —
+  `standDownFromMission` and every admin removal leave it spent, exactly like the
+  casino ante (§0 confirmed decisions). Same shape as the casino ante gate.
 - **`onMissionComplete`** (existing trigger) rolls the offer per participant —
   server-side, since the client must not pick its own creature:
   - `c1` — uniform over all ten base ids.
@@ -1313,7 +1458,7 @@ stay reachable (§Economy notes).
 | `PetdexDetail.tsx` | Level + XP bar, floor note, effect + current value, evolution status, default-party toggle |
 | `PartyBar.tsx` | Default party with each pet's live contribution, Hero XP, floor, slot usage |
 | `CompanionOffer.tsx` | The two-creature choice |
-| `FieldWorkSection.tsx` | Field Work mission cards (enlist / status) |
+| `WildsSection.tsx` | Into the Wilds mission cards (enlist / status) |
 
 Sprites → `src/assets/companions/{id}.png` (numeric ids preserved as the DB key),
 Vite glob import, `image-rendering: pixelated`; silhouettes via
@@ -1343,7 +1488,7 @@ type** — there is no casino gate anywhere:
   type-agnostically.
 - `completeMission` clears the claim for everyone at settle.
 
-So **no new work is required** for Patrol / Basic Training / Field Work to pool
+So **no new work is required** for Patrol / Basic Training / Into the Wilds to pool
 claims the way casino tables do. Two real gaps to close, though, now that this is
 depended upon rather than incidental:
 
@@ -1389,7 +1534,7 @@ settles normally — the penalty is purely that the claim comes back late.
 **Capacity interaction.** With reclaim general, `MISSION_CLAIM_CAPACITY` 1 means
 "one *unfinished* mission at a time, plus any number settling" — a player starts
 their next cohort as soon as their own slots go terminal, not at settle. If ten
-Field Work runs still proves tight in playtest, the lever is the **Advisor**
+Into the Wilds runs still proves tight in playtest, the lever is the **Advisor**
 level-up (capacity → 2, decision 10), not the 500 GP price.
 
 ### 2.8 Rules & functions
@@ -1399,14 +1544,15 @@ level-up (capacity → 2, decision 10), not the 500 GP price.
 | Path | Write |
 |------|-------|
 | `party` | owner or admin; validate: array of numbers, length ≤ `COMPANION_MAX_SLOTS` |
-| `companions/$baseId/xp` | **admin only** (tile completion is an admin action; Field Work goes through the Admin SDK) |
+| `companions/$baseId/xp` | **admin only** (tile completion is an admin action; Into the Wilds goes through the Admin SDK) |
 | `companionOffers` | **`.write: false`** — Cloud Functions only |
 
 New/changed functions:
 
 - `claimCompanionOffer` — new callable.
-- `onMissionComplete` — rolls Field Work offers.
-- `enlistInMission` / `standDownFromMission` — Field Work gold gate + refund.
+- `onMissionComplete` — rolls Into the Wilds offers.
+- `enlistInMission` — Into the Wilds gold gate (charge only; `standDownFromMission`
+  needs no change, since nothing is refunded).
 - `functions/src/companions.ts` — server mirror of the level thresholds, floor
   math and the ten defs. **Add to the dual-copy list in `CLAUDE.md`** alongside
   `ITEM_COSTS` and `casinoEngine.ts`.
@@ -1741,7 +1887,92 @@ in code; the machinery does not care either way.
 **APworld eras reset.** `sourcedGameLists` scopes to the active season, so every
 game reads `NEW` again on S2's first tables. Documented behaviour, not a bug —
 but it will look like one on launch day if the host is not expecting it.
+
 ---
+
+## Outskirts missions — design pending
+
+> **STATUS: intent recorded (2026-12-20), design not started.** This section
+> captures what Outskirts missions are for and what the build will have to
+> answer. It is on the [design work](#remaining) list. **Do not build from it
+> yet.**
+
+### Intent
+
+A new mission type for the things a normal mission does not allow:
+
+- **Rule-bending missions** — a mission that deliberately relaxes, or tests
+  breaking, a rule every other mission enforces. This gives players flexibility
+  the standard types cannot, and lets a rule change be trialled on one mission
+  before it applies season-wide.
+- **Player-run tables** — a player runs their own Archipelago table, and it
+  counts as an RPelago mission.
+
+### What the design has to settle
+
+1. **Which rules can bend, and who decides.** The rules live in several layers,
+   and each needs an explicit answer:
+   - **Config screening** — the progression-balancing block, the blanket-target
+     block and the advisory caps (`apYaml.ts`).
+   - **Slot rules** — 1–5 slots per player (`assertSlotsValid`).
+   - **Traits.**
+   - **Room settings** — Release / Collect / hint.
+   - **Seats** — seat count and decay.
+   - **Claims** — claim capacity.
+
+   ⚠️ `checkBlanketTargets` is built with **no exception path** on purpose (see
+   CLAUDE.md). Bending it is a decision to make out loud, not a flag to flip.
+2. **How a bend is expressed.** One likely shape is an overrides record on the
+   mission that screening and validation read, instead of the hard-coded values
+   they read today. Everything rendering the rules text (`SectionYaml`,
+   `YamlRulesLightbox`) would read it too, so what a player is told and what
+   they are checked against cannot drift. Client screening and the server's
+   checks must agree, as they do for the casino.
+3. **Who hosts a player-run table.** Every host action today is the global
+   admin's:
+   - generating the room and pasting the link;
+   - Sync;
+   - config download and deny (`requireAdmin`);
+   - kick / void;
+   - settlement — `completeMission` is a **client** write that the admin's
+     browser makes.
+
+   A player host needs some of these scoped to their own mission, without
+   handing out admin. Decide which, and how the server checks them (a per-mission
+   host id, checked beside `requireAdmin`).
+4. **How a player-run table proves it ran.** Rewards are only as trustworthy as
+   the room record. Cheesetracker sync and room pace already read an AP room
+   independently of who hosts it, which may be enough. Decide what the host can
+   and cannot self-report.
+5. **Rewards and economy.** Does an Outskirts mission:
+   - pay what a Patrol pays;
+   - pay a different rate;
+   - pay variably by the rules it bends, or nothing beyond completion credit?
+
+   Decide alongside the S2 economy retune.
+6. **Claims.** Does an Outskirts seat consume a mission claim? The finale's
+   `holdsMissionClaim` is the precedent for a type that doesn't. Restriction,
+   kick records and mercs each need a yes or no.
+7. **Configs.** Does it collect a config at enlist like every other non-casino
+   type (§0.5.10)? Or does a player-run table collect its own, outside RPelago?
+8. **Status reports.** Do Outskirts worlds enter the official report and charge
+   `statusIncidents`? Who is pinged on a player-run table?
+
+### Engineering notes for when it is built
+
+- **A new `GMMissionType` inherits every mission path silently.** This is the
+  finale's lesson (CLAUDE.md: "inheritance is silent"). Every callable and
+  helper that branches on `m.type` must decide explicitly which side Outskirts is
+  on:
+  - enlist / stand-down / kick / claim;
+  - `missionPendingAction`;
+  - `deployMission`'s replacement-cohort spawn;
+  - `completeMission`;
+  - `tickSlotStatuses`;
+  - the profile triggers.
+- `MISSION_DEFS` and anything keyed `Record<GMMissionType, …>` need an entry.
+- If it reuses §0.5.10's config-at-enlist, build that first. Outskirts then
+  only adds overrides on top of it.
 
 ## Testing
 
@@ -1777,7 +2008,7 @@ Extends `npm run test:unit` (`tests/lib`, `tests/casino`) and `npm run test:rule
   missions untyped); `Math.round` at the boundary; pets in the snapshot party
   earn exactly the player's XP; pets left behind earn nothing beyond the floor.
 - `tests/lib/missionDecay.test.ts` — `decayWindowMs` reads the mission's stamped
-  `decayHours`: casino still 36h, Field Work 30h, Patrol/Basic 24h, and an
+  `decayHours`: casino still 36h, Into the Wilds 30h, Patrol/Basic 24h, and an
   unstamped legacy record falls back to 24h. Guard against the regression this
   replaces (a hardcoded `type === 'casino'` ternary silently ignoring the def).
 - Rules: `companionOffers` unwritable by clients; `companions/{id}/xp`
@@ -1853,20 +2084,21 @@ document currently sees all of them.
   (§3.5) — a brand-new source with no S1 equivalent.
 - **Companions** are the largest new sink: **4,400 GP net** for the full set.
 
-**Collecting all ten companions costs exactly 10 Field Work runs.** The offer
+**Collecting all ten companions costs exactly 10 Into the Wilds runs.** The offer
 algorithm draws `c2` from *unowned ids other than `c1`*, falling back only when
 that set is empty — so an unowned creature is always on offer, including at 9/10
 owned. There is no duplicate tax and no variance: 10 × 500 GP out, 10 × 60 GP
-back, plus 600 XP.
+back, plus 600 XP. That is the floor, not a guarantee — the fee is never
+refunded, so each stand-down adds another 500 GP to a player's total.
 
 > **The binding constraint on a full companion set is mission throughput, not
-> gold.** Field Work is a real GM Mission (§2.6), so ten runs means ten cohorts.
+> gold.** Into the Wilds is a real GM Mission (§2.6), so ten runs means ten cohorts.
 > Pooled claims soften this considerably — a claim frees the moment a player's
 > own slots go terminal, not at settle (§2.7a), so the practical limit is "one
-> unfinished mission at a time" rather than "one mission at a time". Field Work's
+> unfinished mission at a time" rather than "one mission at a time". Into the Wilds'
 > `baseMax 6` / `decayHours 30` keeps cohorts rolling over faster than Casino.
 > If ten runs still proves unreachable in playtest, the levers are the **Advisor**
-> capacity bump and Field Work's decay — **not** the 500 GP price.
+> capacity bump and Into the Wilds' decay — **not** the 500 GP price.
 
 **`npm run econ` does not cover this.** It models a casino table in isolation
 from live engine values, which is still the right gate for ante/card/pot

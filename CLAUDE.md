@@ -137,6 +137,25 @@ depend on the committed cards).
   never what is in it, so these must stay in step with `CasinoTable`'s copy.
   Attaching also **fills the declared slots from the file**; the notice above them
   exists because that fill lands in step 2 while the player is looking at step 3.
+- **Host review — download / deny / resubmit — is the CASINO'S, shared.** The
+  three challenge callables (`functions/src/challengeYaml.ts`) mirror the casino
+  three, with storage and flag writes in `functions/src/yamlStore.ts`. The panel
+  is one component, `admin/YamlReview.tsx`, rendered by both the mission card and
+  the challenge card. **Change review behaviour there, once.** A player answers
+  a deny through `ConfigResubmit`, which is the join form in `resubmit` mode
+  (so its screening is the join's own). Slots pair BY POSITION
+  (`functions/src/resubmitSlots.ts`): an unchanged slot keeps its status, a
+  changed one keeps only its merc and bonuses. Every slot is stamped with the
+  adventurer's `room`, and absent `details` means "unchanged", not "erase".
+  > ⚠️ **The owner can write `adventurers/$advId`, so the `$advId` `.validate`
+  > pins `yamlAt` and the three `yamlDenied*` fields.** Only the callables
+  > (Admin SDK) move them. A field added to that set needs a line there, or a
+  > player can clear their own deny with one client write. Pinned in
+  > `tests/rules/seasons.rules.test.ts`.
+  >
+  > Self-recall deletes the file; a kick deliberately does not (§0.5.8). So the
+  > host's list can hold a config whose owner has left the tile. It renders
+  > **LEFT**, with no ⛔.
 
 ### Data flow
 
@@ -237,6 +256,8 @@ All in `functions/src/index.ts`:
 | `purchaseShopItem` | Callable | Validates and deducts gold, adds item to inventory. Rejects disabled players. **`coord` is OPTIONAL**: with one it validates the S1 town shop that tile names, without one it validates S2's single global `shop` node. |
 | `joinChallenge` | Callable | **S2's tile join.** Replaces the client write: verifies the config object exists in Storage, the tile is `available`, the adventurer is free and owned, the slot count is 1–5 and clears any Horde floor. Stamps `yamlAt`. |
 | `claimChallengeSlot` | Callable | **S2's tile claim.** Consumes the `claimableSlots` entry under the Admin SDK. Takes no config (the claimant adopts a live slot) and **refuses a kicked or restricted claimant itself** — see the note below. |
+| `adminGetChallengeYamls` / `adminDenyChallengeYaml` | Callable | The challenge twins of `adminGetCasinoYamls` / `adminDenyCasinoYaml`. They return every file under the tile's config folder, including a kicked player's file. Deny refuses a player who isn't seated, and a pure claimant. |
+| `resubmitChallengeYaml` | Callable | The challenge twin of `resubmitCasinoYaml`. Redeclares the player's slots and re-verifies the file. Free while `available`; once `inprogress`, allowed only if a config is owed. Clears the deny and restamps `yamlAt`. |
 | ~~`purchaseShopOrb`~~ | — | **REMOVED** (S2 sources every orb from an Elite). Deleting it from the source deletes the deployed function. |
 | `onTileComplete` | DB write on `game/tiles/{coord}/state` | Fires when a tile reaches `complete`; updates `profiles/` with XP snapshot and game stats. Also auto-warns players with ≥5 status incidents (see Status reports). |
 | `onOrbAcquired` | DB create on `game/orbState/{orbId}` | Removes boss traits unlocked by the acquired orb. |
@@ -1335,6 +1356,11 @@ State and callbacks live in `KmkProvider` / `KmkContext` (subscribed to `kmkEven
 | `src/components/lightbox/JoinChallengeForm.tsx` | The S2 three-step join: adventurer → declare 1–5 slots → attach + screen a config |
 | `src/firebase/yamlPaths.ts` / `yamlUpload.ts` | The `yaml/**` Storage tree (dependency-free so functions can mirror it) and its upload/delete |
 | `functions/src/challengeJoin.ts` | `joinChallenge` / `claimChallengeSlot` — the server-only tile join and claim |
+| `functions/src/challengeYaml.ts` | The challenge config review callables — get / deny / resubmit |
+| `functions/src/yamlStore.ts` | Config storage shared by the casino and challenge callables: `yamlBucket`, `readYamlFiles`, `deleteYamlObject`, `yamlDenyUpdates` / `yamlDenyClears` |
+| `functions/src/resubmitSlots.ts` | `mergeResubmittedSlots` — pure, so `tests/lib/resubmitSlots.test.ts` pins it |
+| `src/components/admin/YamlReview.tsx` | `YamlReviewPanel` — the host's config review (screen, NEW/OLD, download, ⛔ deny), shared by mission and challenge cards |
+| `src/components/lightbox/ConfigResubmit.tsx` | The player's deny notice + resubmit / self-tweak, under their own adventurer |
 | `functions/src/yamlPaths.ts` / `traits.ts` | Server mirrors of the Storage path and the Horde floor. **Change with their client copies** |
 | `src/lib/tileGen.ts` | Seeded RNG, grid layout, `generateTileStats`, `buildDefaultTileData`, `getBossLiveStats` |
 | `src/lib/gameLogic.ts` | XP/level math, feat bonuses, adventurer reward calculation, `computeRecalcUpdates`, `awardTileRewards`, `adventurerCountForLevel`, `missionClaimCapacity`, `playerStatus`/`releasesClaimsEarly` (the active/restricted/disabled tri-state and the early-claim-release gate), `yamlLimitsForFeats`/`yamlLimitsForPlayer` |

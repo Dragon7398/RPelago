@@ -134,3 +134,14 @@ export async function resolveWriteSeason(
 
   return { seasonId, status: info.status, shell: info.shell };
 }
+
+/**
+ * Throws unless `uid` is the global admin (`config/adminId`). Lives here rather
+ * than in index.ts so callables in their own modules (challengeYaml.ts) can share
+ * it without importing index.ts, which re-exports them.
+ */
+export async function requireAdmin(uid: string, db = getDatabase()): Promise<void> {
+  const snap = await db.ref('config/adminId').get();
+  if (!snap.exists() || snap.val() !== uid)
+    throw new HttpsError('permission-denied', 'Admin only.');
+}

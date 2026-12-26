@@ -36,7 +36,7 @@ describe('seatsMissingConfig', () => {
   });
 
   it('counts a non-casino seat that has not submitted — every type has a config step now', () => {
-    // CHANGED by map plan §0.5: Patrol, Basic Training and Field Work all collect
+    // CHANGED by map plan §0.5: Patrol, Basic Training and Into the Wilds all collect
     // a config at join, so this is no longer casino-only. A seat is clear once
     // `yamlAt` is stamped (the type-agnostic marker) or, for casino, `played`.
     const m = mission({ type: 'patrol', participants: seats(seated('a', { played: false })) });
@@ -262,6 +262,16 @@ describe('missionPendingAction — forming', () => {
   it('flags a full table with every config in as ready to deploy', () => {
     const p = missionPendingAction(mission({ baseMax: 2, participants: seats(seated('a'), seated('b')) }), 0);
     expect(p?.code).toBe('deploy');
+  });
+
+  it('is casino-only — a full Patrol reads ready to deploy, not configs', () => {
+    // Non-casino configs still travel by Discord (map plan §0.5.10), so no seat
+    // there carries `yamlAt` yet and every one would read as owing.
+    const m = mission({ type: 'patrol', baseMax: 2, participants: seats(
+      seated('a', { played: false }), seated('b', { played: false }),
+    ) });
+    expect(seatsMissingConfig(m)).toBe(2);
+    expect(missionPendingAction(m, 0)?.code).toBe('deploy');
   });
 
   it('becomes full — and so actionable — purely by decay closing seats', () => {

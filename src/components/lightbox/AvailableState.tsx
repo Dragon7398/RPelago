@@ -1,5 +1,6 @@
 import { ADV_ICONS } from '../../lib/constants';
 import JoinChallengeForm from './JoinChallengeForm';
+import ConfigResubmit from './ConfigResubmit';
 import { resolveNameColor } from './lbHelpers';
 import { AdvStatusIcons, AdvFeatIcons, AdvSlotBlock } from './AdvRow';
 import type { Tile, TileAdventurer, AdvClass, Player, Adventurer, AuthUser, DeclaredSlot } from '../../types';
@@ -67,6 +68,9 @@ export default function AvailableState({
                   )}
                 </div>
                 <AdvSlotBlock entry={entry} tile={tile} coord={coord} isOwner={entry.owner === user?.id} />
+                {user && entry.owner === user.id && players[user.id] && (
+                  <ConfigResubmit tile={tile} coord={coord} entry={entry} player={players[user.id]} uid={user.id} />
+                )}
               </div>
             ))}
           </div>

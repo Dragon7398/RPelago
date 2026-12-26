@@ -22,3 +22,12 @@ export function yamlPath(
 ): string {
   return `yaml/${seasonId}/${kind}/${containerId}/${uid}.yaml`;
 }
+
+/**
+ * The folder holding every config for one world: `yaml/{seasonId}/{kind}/{containerId}/`.
+ * Server-only (the host's download lists it), so it has no client twin to keep
+ * in step — but it must agree with `yamlPath` above, which it prefixes.
+ */
+export function yamlDir(seasonId: string, kind: YamlKind, containerId: string): string {
+  return `yaml/${seasonId}/${kind}/${containerId}/`;
+}

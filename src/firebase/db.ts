@@ -135,7 +135,7 @@ export async function seedInitialMissions(): Promise<SeedResult> {
   const flush = async () => { if (Object.keys(updates).length > 0) await update(ref(d), updates); };
 
   // A casino SHELL has no challenges and no guildmaster board, so it stops here.
-  // A map season continues into the basic/patrol bootstrap below. (Field Work joins
+  // A map season continues into the basic/patrol bootstrap below. (Into the Wilds joins
   // it in Phase 2.)
   if (shell === 'casino') {
     await flush();
@@ -1399,14 +1399,15 @@ export async function adminKickMissionParticipant(missionId: string, playerId: s
   await httpsCallable(functions!, 'adminKickMissionParticipant')({ missionId, playerId, seasonId: getCurrentSeason() });
 }
 
-export interface CasinoYaml { uid: string; playerName: string; text: string }
+/** One player's uploaded config, as the host's download callables return it. */
+export interface PlayerYaml { uid: string; playerName: string; text: string }
 
 // Admin: fetch a casino mission's uploaded Slot-Fill YAMLs (via the Admin SDK,
 // which bypasses the owner-only Storage rules). For host verification / AP room
 // generation. Works for live or settled missions.
-export async function adminGetCasinoYamls(missionId: string): Promise<CasinoYaml[]> {
+export async function adminGetCasinoYamls(missionId: string): Promise<PlayerYaml[]> {
   assertFunctions();
-  const res = await httpsCallable<{ missionId: string; seasonId: string }, { yamls: CasinoYaml[] }>(
+  const res = await httpsCallable<{ missionId: string; seasonId: string }, { yamls: PlayerYaml[] }>(
     functions!, 'adminGetCasinoYamls',
   )({ missionId, seasonId: getCurrentSeason() });
   return res.data.yamls;
@@ -1417,6 +1418,39 @@ export async function adminGetCasinoYamls(missionId: string): Promise<CasinoYaml
 export async function adminDenyCasinoYaml(missionId: string, playerId: string, reason?: string): Promise<void> {
   assertFunctions();
   await httpsCallable(functions!, 'adminDenyCasinoYaml')({ missionId, playerId, reason: reason ?? null, seasonId: getCurrentSeason() });
+}
+
+// ── The same three for CHALLENGES (map plan §0.5.4) ───────────────────────────
+// Mirrors the casino pair above, through callables that share their Storage half
+// (functions/src/yamlStore.ts). A challenge's list can include a player no longer
+// on the tile: a kick RETAINS the config (§0.5.8), where the casino deletes it.
+
+/** Admin: every config uploaded for one challenge, for the host to verify and generate from. */
+export async function adminGetChallengeYamls(coord: string): Promise<PlayerYaml[]> {
+  assertFunctions();
+  const res = await httpsCallable<{ coord: string; seasonId: string }, { yamls: PlayerYaml[] }>(
+    functions!, 'adminGetChallengeYamls',
+  )({ coord, seasonId: getCurrentSeason() });
+  return res.data.yamls;
+}
+
+/** Admin: deny one player's challenge config — deletes the file and flags them to resubmit. */
+export async function adminDenyChallengeYaml(coord: string, playerId: string, reason?: string): Promise<void> {
+  assertFunctions();
+  await httpsCallable(functions!, 'adminDenyChallengeYaml')({ coord, playerId, reason: reason ?? null, seasonId: getCurrentSeason() });
+}
+
+/**
+ * Player: replace your config and redeclare your slots on a challenge — freely
+ * while it is filling, and once it is under way only after a deny. Upload the
+ * file FIRST (`uploadYaml`): the server verifies the object exists, as the join does.
+ */
+export async function resubmitChallengeYaml(
+  coord: string,
+  slots: { name: string; game: string; details?: string }[],
+): Promise<void> {
+  assertFunctions();
+  await httpsCallable(functions!, 'resubmitChallengeYaml')({ coord, slots, seasonId: getCurrentSeason() });
 }
 
 // Admin: strike one committed card + its slot from a casino seat. Goes through a

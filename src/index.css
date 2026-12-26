@@ -927,6 +927,36 @@ header p {
 }
 .lb-join-submit:disabled { opacity: 0.45; cursor: not-allowed; }
 .lb-join-submit:not(:disabled):hover { border-color: var(--gold); color: var(--gold); }
+
+/* ── Config resubmit (map plan §0.5.4) ─────────────────────────────────────
+   The player's half of a host deny — and a self-tweak while a challenge fills.
+   It reuses the join form, so only the frame around it is new. The deny notice
+   is the form's own `reject` finding style, so a denied config and a blocked
+   one read as the same family. Theme tokens throughout. */
+.lb-join-actions { display: flex; gap: 0.5rem; align-items: center; }
+.lb-join-actions .lb-join-submit { flex: 1; }
+.lb-join-cancel {
+  margin-top: 0.4rem; padding: 0.45rem 0.9rem; border-radius: 3px;
+  font-family: 'Cinzel', serif; font-size: 0.66rem; letter-spacing: 0.12em;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-muted); cursor: pointer;
+}
+.lb-join-cancel:not(:disabled):hover { border-color: var(--border-glow); color: var(--parchment); }
+.lb-join-cancel:disabled { opacity: 0.45; cursor: not-allowed; }
+.lb-config { margin-top: 0.45rem; display: flex; flex-direction: column; gap: 0.4rem; text-align: left; }
+.lb-config-open {
+  align-self: flex-start;
+  font-family: 'Cinzel', serif; font-size: 0.58rem; letter-spacing: 0.1em;
+  padding: 0.25rem 0.6rem; border-radius: 3px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--gold-dim); cursor: pointer;
+}
+.lb-config-open:hover { border-color: var(--border-glow); color: var(--gold); }
+/* The denied state's call to action — the player MUST act, so it takes the
+   reject finding's red edge rather than the quiet tweak button above. */
+.lb-config-open.urgent { border-color: var(--red); color: var(--parchment); }
+.lb-config-open.urgent:hover { border-color: var(--gold); color: var(--gold); }
+.lb-config-why { font-style: italic; color: var(--text-muted); }
 .lb-adv-pick-btn.selected { border-color: var(--gold); color: var(--gold); }
 .lb-send-section { margin-top: 0.8rem; }
 .lb-send-label { font-family: 'Cinzel', serif; font-size: 0.6rem; color: var(--gold-dim); letter-spacing: 0.12em; margin-bottom: 0.5rem; }
@@ -1627,6 +1657,14 @@ header p {
   transition: color 0.15s;
 }
 .casino-yaml-collapse:hover { color: var(--gold); }
+/* A config whose owner is no longer on the world — a challenge kick RETAINS the
+   file (map plan §0.5.8), so the list can name someone who has left. Neutral, not
+   a warning colour: it is context for the host, not a fault. Theme tokens only. */
+.casino-yaml-left {
+  font-family: 'Cinzel', serif; font-size: 0.5rem; letter-spacing: 0.1em;
+  padding: 0.1rem 0.36rem; border-radius: 2px; white-space: nowrap; cursor: help;
+  color: var(--text-muted); border: 1px dashed var(--border);
+}
 .casino-yaml-acts { display: inline-flex; align-items: center; gap: 0.5rem; }
 .casino-yaml-deny-confirm { display: inline-flex; align-items: center; gap: 0.3rem; }
 

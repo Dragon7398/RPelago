@@ -1,11 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.claimChallengeSlot = exports.joinChallenge = void 0;
+exports.cleanSlots = cleanSlots;
+exports.assertSlotsValid = assertSlotsValid;
+exports.assertYamlAttached = assertYamlAttached;
 const https_1 = require("firebase-functions/v2/https");
 const database_1 = require("firebase-admin/database");
-const storage_1 = require("firebase-admin/storage");
 const seasonPaths_1 = require("./seasonPaths");
 const yamlPaths_1 = require("./yamlPaths");
+const yamlStore_1 = require("./yamlStore");
 const traits_1 = require("./traits");
 /** Tile types that are doorways or facilities, never joinable challenges. */
 const NON_CHALLENGE_TYPES = new Set(['castle', 'dungeon', 'tower', 'town', 'town_center']);
@@ -39,20 +42,10 @@ function assertSlotsValid(slots, traits) {
         throw new https_1.HttpsError('failed-precondition', `This challenge needs at least ${floor} games.`);
     }
 }
-/** The Storage bucket, resolved from the Functions runtime config. */
-function bucket() {
-    try {
-        const cfg = JSON.parse(process.env.FIREBASE_CONFIG ?? '{}');
-        return cfg.storageBucket ? (0, storage_1.getStorage)().bucket(cfg.storageBucket) : (0, storage_1.getStorage)().bucket();
-    }
-    catch {
-        return (0, storage_1.getStorage)().bucket();
-    }
-}
 /** Reject unless the player's config is actually sitting in Storage. */
 async function assertYamlAttached(seasonId, containerId, uid) {
     const path = (0, yamlPaths_1.yamlPath)(seasonId, 'challenge', containerId, uid);
-    const [exists] = await bucket().file(path).exists();
+    const [exists] = await (0, yamlStore_1.yamlBucket)().file(path).exists();
     if (!exists) {
         throw new https_1.HttpsError('failed-precondition', 'Attach your Archipelago config before joining.');
     }

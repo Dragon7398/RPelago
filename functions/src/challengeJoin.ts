@@ -1,8 +1,8 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getDatabase } from 'firebase-admin/database';
-import { getStorage } from 'firebase-admin/storage';
 import { sp, resolveWriteSeason } from './seasonPaths';
 import { yamlPath } from './yamlPaths';
+import { yamlBucket } from './yamlStore';
 import { hordeFloor, MIN_DECLARED_SLOTS, MAX_DECLARED_SLOTS, type TraitEntryLike } from './traits';
 
 // ── Challenge joins (map plan §0.5.2) ─────────────────────────────────────────
@@ -16,7 +16,7 @@ import { hordeFloor, MIN_DECLARED_SLOTS, MAX_DECLARED_SLOTS, type TraitEntryLike
 // the atomic update that deletes it). Consuming the slot under the Admin SDK
 // needs no such thing.
 
-interface DeclaredSlot {
+export interface DeclaredSlot {
   name:     string;
   game:     string;
   details?: string;
@@ -49,7 +49,7 @@ interface TileAdvRecord {
 /** Tile types that are doorways or facilities, never joinable challenges. */
 const NON_CHALLENGE_TYPES = new Set(['castle', 'dungeon', 'tower', 'town', 'town_center']);
 
-function cleanSlots(raw: unknown): DeclaredSlot[] {
+export function cleanSlots(raw: unknown): DeclaredSlot[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
@@ -70,7 +70,7 @@ function cleanSlots(raw: unknown): DeclaredSlot[] {
  * — the host grants exceptions routinely and an over-cap config must stay
  * submittable, exactly as `checkYamlLimits` is advisory.
  */
-function assertSlotsValid(slots: DeclaredSlot[], traits: Record<string, TraitEntryLike> | undefined): void {
+export function assertSlotsValid(slots: DeclaredSlot[], traits: Record<string, TraitEntryLike> | undefined): void {
   if (slots.length < MIN_DECLARED_SLOTS || slots.length > MAX_DECLARED_SLOTS) {
     throw new HttpsError(
       'invalid-argument',
@@ -83,20 +83,10 @@ function assertSlotsValid(slots: DeclaredSlot[], traits: Record<string, TraitEnt
   }
 }
 
-/** The Storage bucket, resolved from the Functions runtime config. */
-function bucket() {
-  try {
-    const cfg = JSON.parse(process.env.FIREBASE_CONFIG ?? '{}') as { storageBucket?: string };
-    return cfg.storageBucket ? getStorage().bucket(cfg.storageBucket) : getStorage().bucket();
-  } catch {
-    return getStorage().bucket();
-  }
-}
-
 /** Reject unless the player's config is actually sitting in Storage. */
-async function assertYamlAttached(seasonId: string, containerId: string, uid: string): Promise<void> {
+export async function assertYamlAttached(seasonId: string, containerId: string, uid: string): Promise<void> {
   const path = yamlPath(seasonId, 'challenge', containerId, uid);
-  const [exists] = await bucket().file(path).exists();
+  const [exists] = await yamlBucket().file(path).exists();
   if (!exists) {
     throw new HttpsError('failed-precondition', 'Attach your Archipelago config before joining.');
   }

@@ -539,6 +539,59 @@ describe('challenge joins — creation is server-only, owner updates are not', (
     await assertFails(other().ref(ADV).remove());
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Challenge config markers — `yamlAt` and the `yamlDenied*` flags are written
+// only by the join / resubmit / deny callables (Admin SDK). The owner can
+// otherwise rewrite their adventurer entry, so the rules pin all four: clearing
+// `yamlDenied` would dismiss a host deny without resubmitting, and writing
+// `yamlAt` would vouch for a config the server never saw. `remove()` on the leaf
+// is the case that matters — .validate never runs on a deleted node, so the pin
+// has to sit on the adventurer, not the leaf.
+// ═════════════════════════════════════════════════════════════════════════════
+describe('challenge config markers — the owner cannot clear a deny or fake a submit', () => {
+  const ADV = `seasons/${CASINO}/tiles/B4/adventurers/a7`;
+  const ENTRY = {
+    advId: 'a7', owner: PLAYER_UID, ownerName: 'Player One', name: 'A B', cls: 'fighter',
+    slots: [{ name: 's0', game: 'g' }],
+    yamlAt: 100, yamlDenied: true, yamlDeniedReason: 'no PB 99', yamlDeniedAt: 200,
+  };
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.database();
+      await db.ref(`seasons/${CASINO}/players/${PLAYER_UID}/adventurers/a7`).set({ firstName: 'A', lastName: 'B' });
+      await db.ref(`seasons/${CASINO}/tiles/B4`).set({ state: 'available', name: 'Battle', adventurers: { a7: ENTRY } });
+    });
+  });
+
+  it('the owner cannot clear the deny flags', async () => {
+    await assertFails(player().ref(`${ADV}/yamlDenied`).remove());
+    await assertFails(player().ref(`${ADV}/yamlDenied`).set(false));
+    await assertFails(player().ref(`${ADV}/yamlDeniedReason`).remove());
+    await assertFails(player().ref(`${ADV}/yamlDeniedAt`).remove());
+  });
+
+  it('the owner cannot move or drop the submitted marker', async () => {
+    await assertFails(player().ref(`${ADV}/yamlAt`).set(999));
+    await assertFails(player().ref(`${ADV}/yamlAt`).remove());
+  });
+
+  it('a whole-entry rewrite that drops them is refused too', async () => {
+    const rest: Record<string, unknown> = { ...ENTRY };
+    delete rest.yamlDenied; delete rest.yamlDeniedReason; delete rest.yamlDeniedAt;
+    await assertFails(player().ref(ADV).set(rest));
+  });
+
+  it('ordinary owner writes, and recall, still work while denied', async () => {
+    await assertSucceeds(player().ref(`${ADV}/statusNote`).set({ text: 'fixing it', timestamp: 1 }));
+    await assertSucceeds(player().ref(ADV).remove());
+  });
+
+  it('the admin can clear them', async () => {
+    await assertSucceeds(admin().ref(`${ADV}/yamlDenied`).remove());
+  });
+});
 // ═════════════════════════════════════════════════════════════════════════════
 // Mercenaries on tile slots — only the setSlotMerc callable (Admin SDK) may hire,
 // replace or remove one. A tile adventurer entry is otherwise client-writable by

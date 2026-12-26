@@ -5,6 +5,7 @@ import { resolveNameColor } from './lbHelpers';
 import { AdvStatusIcons, AdvSlotBlock, AdvFeatIcons } from './AdvRow';
 import PublicSlotsList from './PublicSlotsList';
 import ClaimableSlots from './ClaimableSlots';
+import ConfigResubmit from './ConfigResubmit';
 import { useGameState } from '../../contexts/GameStateContext';
 import type { Tile, TileAdventurer, AdvClass, AdvSlot, Player, Adventurer, AuthUser, AdvStatusNote } from '../../types';
 
@@ -129,6 +130,9 @@ export default function InProgressState({
                 </div>
                 <AdvSlotBlock entry={entry} tile={tile} coord={coord} isOwner={entry.owner === user?.id} live />
                 <AdvNoteEditor note={entry.statusNote} isOwner={entry.owner === user?.id} coord={coord} advId={entry.advId} />
+                {user && entry.owner === user.id && players[user.id] && (
+                  <ConfigResubmit tile={tile} coord={coord} entry={entry} player={players[user.id]} uid={user.id} />
+                )}
               </div>
             ))}
           </div>
@@ -178,6 +182,9 @@ export default function InProgressState({
                 </div>
                 <AdvSlotBlock entry={entry} tile={tile} coord={coord} isOwner={entry.owner === user?.id} live />
                 <AdvNoteEditor note={entry.statusNote} isOwner={entry.owner === user?.id} coord={coord} advId={entry.advId} />
+                {user && entry.owner === user.id && players[user.id] && (
+                  <ConfigResubmit tile={tile} coord={coord} entry={entry} player={players[user.id]} uid={user.id} />
+                )}
               </div>
             ))}
           </div>

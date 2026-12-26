@@ -36,8 +36,8 @@ export const DISTRICTS: readonly DistrictDef[] = [
     line: 'Let the cards choose your fate.',
   },
   {
-    key: 'fields', label: 'Barn', glyph: '🌾', sprite: 'barn',
-    line: 'Work the fields beyond the wall.',
+    key: 'fields', label: 'Barn', glyph: '🌿', sprite: 'barn',
+    line: 'Venture into the wilds beyond the wall.',
   },
 ];
 

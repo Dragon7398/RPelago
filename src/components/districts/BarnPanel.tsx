@@ -5,9 +5,9 @@ interface Props {
   onClose: () => void;
 }
 
-// Barn — Field Work, and in Phase 2 the Companions roster.
+// Barn — the Into the Wilds mission, and in Phase 2 the Companions roster.
 //
-// A STUB by plan (§1.7): Field Work is a real Guildmaster Mission type that does
+// A STUB by plan (§1.7): Into the Wilds is a real Guildmaster Mission type that does
 // not exist yet, and Companions are Phase 2. The card is live so the ward reads as
 // a complete place rather than three doors and a gap.
 export default function BarnPanel({ open, onClose }: Props) {
@@ -15,12 +15,12 @@ export default function BarnPanel({ open, onClose }: Props) {
     <DistrictModal
       open={open}
       onClose={onClose}
-      glyph="🌾"
+      glyph="🌿"
       title="Barn"
-      subtitle="The Capital · Fields Beyond the Wall"
+      subtitle="The Capital · The Wilds Beyond the Wall"
     >
       <div className="district-pending">
-        The fields are not yet sown. Work out here opens later in the season.
+        The wilds beyond the wall are quiet for now. Expeditions set out later in the season.
       </div>
     </DistrictModal>
   );

@@ -647,7 +647,7 @@ function ActiveBanner({ mission, onStandDown }: { mission: GMMission; onStandDow
 // ── Main panel ────────────────────────────────────────────────────────────────
 
 // `types` narrows which mission types this board shows. S2 splits the three kinds
-// across districts — commissions in the Town Hall, tables in the Casino, Field Work
+// across districts — commissions in the Town Hall, tables in the Casino, Into the Wilds
 // in the Barn — so each surface passes its own set.
 //
 // It is OPTIONAL and unfiltered by default: S1's TownLightbox renders every type on

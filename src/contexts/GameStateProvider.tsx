@@ -4,7 +4,8 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { onValue, ref, remove } from 'firebase/database';
 import type { Tile, TileState, OrbConfig, OrbAcquisition, Shop, AdvSlot, ActivityEntry, SlotStatus, TriState } from '../types';
 import { firebaseReady, functions, auth as firebaseAuth, db as firebaseDb } from '../firebase/config';
-import { sPath } from '../firebase/season';
+import { sPath, getCurrentSeason } from '../firebase/season';
+import { deleteYaml } from '../firebase/yamlUpload';
 import { useAuth } from './AuthContext';
 import {
   ensureSeasonPlayer,
@@ -145,6 +146,15 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const recallAdventurer = useCallback(async (coord: string, advId: string, ownerId: string) => {
     await removeAdventurer(coord, advId, ownerId);
+    // A player leaving before the room exists takes their config with them, so the
+    // host's list never offers a file nobody is seated behind (map plan §0.5.4 —
+    // self-recall deletes; a KICK keeps it, §0.5.8). Only the owner can delete it
+    // (Storage is owner-scoped), which recall always is. Best-effort and AFTER the
+    // write: a stray file is a nuisance, a recall that failed on Storage is a bug.
+    if (ownerId === firebaseAuth?.currentUser?.uid) {
+      try { await deleteYaml(getCurrentSeason(), 'challenge', coord, ownerId); }
+      catch (err) { console.warn('Could not remove the recalled config:', err); }
+    }
   }, []);
 
   const renameAdventurer = useCallback(async (

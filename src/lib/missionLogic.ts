@@ -1,4 +1,4 @@
-import type { GMMission, GMMissionType, GMParticipant, AdvSlot, CasinoGame, FinaleStars, Tile } from '../types';
+import type { GMMission, GMMissionType, GMParticipant, AdvSlot, CasinoGame, FinaleStars, Tile, TileAdventurer } from '../types';
 import { MISSION_DEFS, CASINO_START_STATS, toRoman } from './constants';
 import { CASINO_GAMES, CASINO_GAME_ORDER, FINALE_GAME, isFinale, seatSpend } from './casinoData';
 import { FINALE_REBUY_GOLD } from './finaleStars';
@@ -242,6 +242,15 @@ export interface SeatMissingConfig {
 }
 
 /**
+ * The fields `seatOwesConfig` reads. A mission participant and a tile adventurer
+ * both carry them, which is what lets the one predicate judge both — missions and
+ * challenges answer "does this seat owe the host a config?" identically. (A tile
+ * adventurer never sets `played`, which is casino-only; it reaches the answer
+ * through `yamlAt`, like every non-casino seat.)
+ */
+export type ConfigSeat = Pick<GMParticipant, 'yamlDenied' | 'yamlAt' | 'played' | 'slots'>;
+
+/**
  * Does this seat still owe the host a config?
  *
  * Two different holes count as the same one: a seat that has never locked in
@@ -256,13 +265,13 @@ export interface SeatMissingConfig {
  * apart by their slots, which are all flagged `claimed`; a seat that both played
  * and claimed has its own un-claimed slots and is caught by `played` first.
  */
-export function seatOwesConfig(p: GMParticipant): boolean {
+export function seatOwesConfig(p: ConfigSeat): boolean {
   if (p.yamlDenied === true) return true;
   // `yamlAt` is the TYPE-AGNOSTIC submitted-marker, stamped by the join path in
   // the same write as the join (map plan §0.5.9). It has to exist because the
   // host board renders from mission state alone — hitting Storage once per seat
   // to ask "did they attach one?" is not an option — and because `played` below
-  // is casino-only: a Patrol or Field Work seat never sets it, so testing
+  // is casino-only: a Patrol or Into the Wilds seat never sets it, so testing
   // `played` alone would accuse every non-casino participant forever.
   if (p.yamlAt != null) return false;
   if (p.played === true) return false;
@@ -290,6 +299,41 @@ export function seatsAwaitingConfig(m: GMMission): SeatMissingConfig[] {
 
 export function seatsMissingConfig(m: GMMission): number {
   return seatsAwaitingConfig(m).length;
+}
+
+/** A challenge's `SeatMissingConfig` — the seat is an adventurer, keyed by its owner. */
+export interface TileSeatMissingConfig {
+  playerId:   string;
+  adventurer: TileAdventurer;
+  reason:     MissingConfigReason;
+}
+
+/**
+ * `seatsAwaitingConfig` for a challenge: every adventurer whose owner still owes
+ * the host a config, denials first. The same predicate, the same order.
+ */
+export function tileSeatsAwaitingConfig(tile: Tile): TileSeatMissingConfig[] {
+  return Object.values(tile.adventurers ?? {})
+    .filter(a => !!a && seatOwesConfig(a))
+    .map(a => ({
+      playerId: a.owner, adventurer: a,
+      reason: (a.yamlDenied === true ? 'denied' : 'unsubmitted') as MissingConfigReason,
+    }))
+    .sort((a, b) => (a.reason === b.reason ? 0 : a.reason === 'denied' ? -1 : 1));
+}
+
+/**
+ * `outstandingConfigsBlockRoom` for a challenge, with the same two arms. A
+ * challenge FILLS rather than decaying, so "full" is every adventurer place taken
+ * (`required`); and an in-progress challenge counts as blocked whatever else is
+ * true, exactly as a live table does.
+ */
+export function tileConfigsBlockRoom(tile: Tile): boolean {
+  if (tileSeatsAwaitingConfig(tile).length === 0) return false;
+  if (tile.state === 'inprogress') return true;
+  if (tile.state !== 'available') return false;
+  const filled = Object.keys(tile.adventurers ?? {}).length;
+  return tile.required > 0 && filled >= tile.required;
 }
 
 /**
@@ -527,7 +571,12 @@ export function missionPendingAction(m: GMMission, now: number): MissionPendingA
   // Still taking seats: the cohort is doing its job and there is nothing to do.
   if (filled === 0 || filled < currentMaxSlots(m, now)) return null;
 
-  const missing = seatsMissingConfig(m);
+  // Casino-only, like both in-progress arms above. A non-casino seat is judged on
+  // `yamlAt`, and nothing stamps it yet: non-casino configs still travel by Discord
+  // until `enlistInMission` collects them (map plan §0.5.10). Unscoped, every full
+  // Patrol would read "⛔ N configs" instead of "ready to deploy". Lift this scope,
+  // and the two above, in the same change that makes enlist stamp `yamlAt`.
+  const missing = m.type === 'casino' ? seatsMissingConfig(m) : 0;
   if (missing > 0) return {
     code: 'configs', icon: '⛔',
     label: `${missing} config${missing === 1 ? '' : 's'}`,
@@ -1259,7 +1308,17 @@ export function sourcedAt(m: GMMission): number | null {
  */
 export type SourcedGames = Map<string, number>;   // folded title → AP_LISTS index
 
-export function sourcedGameLists(missions: Iterable<GMMission>, excludeId?: string): SourcedGames {
+export function sourcedGameLists(
+  missions: Iterable<GMMission>,
+  excludeId?: string,
+  /**
+   * The season's challenges, keyed by coord. A challenge room is a download like
+   * any table's — and in S2 the commoner kind — so a game fetched for one must
+   * not read NEW on the next, whichever of the two the next one is. `excludeId`
+   * covers both: a coord can never collide with a mission push key.
+   */
+  tiles?: Record<string, Tile>,
+): SourcedGames {
   const seen: SourcedGames = new Map();
   const add = (slots: AdvSlot[], era: number) => {
     for (const s of slots) {
@@ -1274,7 +1333,21 @@ export function sourcedGameLists(missions: Iterable<GMMission>, excludeId?: stri
     for (const p of Object.values(m.participants ?? {})) add(normalizeSlots(p.slots), era);
     for (const [, entry] of claimEntries(m)) add(entry.slots, era);
   }
+  for (const [coord, t] of Object.entries(tiles ?? {})) {
+    if (!t || coord === excludeId || !tileHasSourcedGames(t)) continue;
+    // `linkedAt` is the only date a tile carries for its room; absent resolves to
+    // the earliest era — "assume old, re-check it", the same fallback as above.
+    const era = apListIndexAt(t.linkedAt ?? null);
+    for (const a of Object.values(t.adventurers ?? {})) add(normalizeSlots(a?.slots), era);
+    add(normalizeSlots(t.publicSlots), era);
+    for (const entry of Object.values(t.claimableSlots ?? {})) add(normalizeSlots(entry), era);
+  }
   return seen;
+}
+
+/** `hasSourcedGames` for a challenge: its room exists (a link), or it has settled. */
+export function tileHasSourcedGames(t: Tile): boolean {
+  return t.state === 'complete' || (t.state === 'inprogress' && !!t.link);
 }
 
 /** A game in an uploaded config that the host still has work to do on. */

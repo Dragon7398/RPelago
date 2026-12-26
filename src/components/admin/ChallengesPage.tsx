@@ -6,9 +6,11 @@ import { rolledTargets } from '../../lib/traits';
 import { getPlayerFeatIds, releasesClaimsEarly } from '../../lib/gameLogic';
 import type { TileAdventurer, SlotStatus } from '../../types';
 import { slotsFromEntry } from '../../lib/slotHelpers';
-import { tileReadyToComplete } from '../../lib/missionLogic';
+import { tileReadyToComplete, tileSeatsAwaitingConfig, tileConfigsBlockRoom } from '../../lib/missionLogic';
 import RoomPeek from './statusReportPage/RoomPeek';
-import { setTileTracker, setTileTracker2, setTileCheese, setTileCheese2, fetchCheesetrackerId, fetchCheeseDetails, adminUpdateAdvSlotStatus, adminUpdatePublicSlotStatus, adminUpdateAdvSlotActivity, adminUpdatePublicSlotActivity, adminUpdateAdvSlotName, adminUpdatePublicSlotName, freeAdventurer } from '../../firebase/db';
+import YamlReviewPanel from './YamlReview';
+import { useSeason } from '../../contexts/SeasonContext';
+import { setTileTracker, setTileTracker2, setTileCheese, setTileCheese2, fetchCheesetrackerId, fetchCheeseDetails, adminUpdateAdvSlotStatus, adminUpdatePublicSlotStatus, adminUpdateAdvSlotActivity, adminUpdatePublicSlotActivity, adminUpdateAdvSlotName, adminUpdatePublicSlotName, freeAdventurer, adminGetChallengeYamls, adminDenyChallengeYaml } from '../../firebase/db';
 import { fetchRoomStatus, extractApSlotName, parseCheeseTs, deriveSlotStatus, resolveNumberedSlotName } from '../../lib/archipelagoApi';
 
 interface TileBadgeInfo {
@@ -51,6 +53,9 @@ function AdvSlotList({ entry, players, mismatchedNames, tileBadges }: {
     <div className="dash-adv-entry">
       <span className="dash-player-tag">
         {entry.ownerName}
+        {entry.yamlDenied && (
+          <span className="casino-deny-badge" title="Config denied — awaiting the player's resubmit">⛔ resubmit pending</span>
+        )}
         {badges.map((b, i) => (
           <span key={i} className={`dash-trait-badge ${b.cls}`}>{b.label}</span>
         ))}
@@ -119,13 +124,30 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
   // copy over `adventurers` alone, which showed ✓ on a tile still holding an
   // ungoaled public slot or an unclaimed vacated one.
   const readyToComplete = variant === 'inprogress' && tileReadyToComplete(tile);
+
+  // Configs — the challenge twin of the casino table's review (map plan §0.5.4).
+  // Only a season that collects them at join can owe one: an archived season's
+  // adventurers never submitted anything, and would all read as NOT SUBMITTED.
+  const collectsConfigs = useSeason().season?.writable ?? false;
+  const owed            = collectsConfigs ? tileSeatsAwaitingConfig(tile) : [];
+  // Mirrors missionPendingAction's `configs` arm: while a seat owes a config,
+  // generating the room is wasted work, so that — not "make the room" — is the
+  // thing the header tells the host.
+  const configsBlock    = collectsConfigs && tileConfigsBlockRoom(tile);
+  // Bumped when a sync reaches the room, remounting (and so folding away) the
+  // config list — the mission card does the same: the configs have done their job.
+  const [yamlCollapse, setYamlCollapse] = useState(0);
+
   const [peekOpen, setPeekOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // Ticks while something on the card reads the clock: the peek's timers, or a
+  // denied config's "Nh ago".
+  const clockLive = peekOpen || owed.length > 0;
   useEffect(() => {
-    if (!peekOpen) return;
+    if (!clockLive) return;
     const id = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(id);
-  }, [peekOpen]);
+  }, [clockLive]);
   const togglePeek = () => { setNow(Date.now()); setPeekOpen(o => !o); };
 
   const [syncing1, setSyncing1] = useState(false);
@@ -151,6 +173,7 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
     setSyncing(true);
     try {
       const status = await fetchRoomStatus(roomLink);
+      setYamlCollapse(k => k + 1);
       const apNames = status.players.map(([name]: [string, string]) => name);
       // A `{NUMBER}` name never matches the room as typed — AP expanded the token at
       // generation. Adopt the generated name when it's unambiguous; anything still
@@ -236,7 +259,10 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
         <span className="dash-tile-icon">{info.icon}</span>
         <span className="dash-tile-name">{tile.name || coord}</span>
         <button className="dash-tile-coord-link" onClick={() => navigateToMap(coord)}>{coord}</button>
-        {needsRoom && (
+        {configsBlock ? (
+          <span className="dash-room-warn"
+                title={`${owed.length} config${owed.length === 1 ? '' : 's'} outstanding — wait for ${owed.length === 1 ? 'it' : 'them'} before generating the room`}>⛔</span>
+        ) : needsRoom && (
           <span className="dash-room-warn" title={variant === 'available' ? 'Challenge is full — create a room and transition to In Progress' : 'Challenge is In Progress but has no room URL'}>⚠</span>
         )}
         {readyToComplete && (
@@ -390,6 +416,27 @@ function TileCard({ coord, tile, players, navigateToMap, variant, onKick }: Tile
             ))
           )}
         </div>
+      )}
+      {collectsConfigs && (
+        <YamlReviewPanel
+          key={yamlCollapse}
+          label={tile.name ? `${coord} ${tile.name}` : coord}
+          worldId={coord}
+          now={now}
+          load={() => adminGetChallengeYamls(coord)}
+          deny={(uid, reason) => adminDenyChallengeYaml(coord, uid, reason)}
+          awaiting={owed.map(({ playerId, adventurer, reason }) => ({
+            playerId, reason,
+            playerName:   adventurer.ownerName,
+            deniedAt:     adventurer.yamlDeniedAt,
+            deniedReason: adventurer.yamlDeniedReason,
+          }))}
+          blocking={configsBlock}
+          pendingUntil="the challenge fills"
+          // A kick keeps the departed player's config (map plan §0.5.8), so the list
+          // can name someone no longer here. They are shown, tagged, and not deniable.
+          seated={uid => advs.some(a => a.owner === uid)}
+        />
       )}
     </div>
   );

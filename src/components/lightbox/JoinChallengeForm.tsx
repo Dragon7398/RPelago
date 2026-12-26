@@ -25,13 +25,29 @@ interface Props {
   uid:    string;
   freeAdvs: Adventurer[];
   onJoin: (advId: string, slots: DeclaredSlot[]) => Promise<void>;
+  /**
+   * RESUBMIT mode — replace a config on a challenge the player is already on
+   * (after a host deny, or a self-tweak while it fills). Same declaration, same
+   * attach, same screening as a join; there is no adventurer to pick, and the
+   * slots start from what they declared last time.
+   */
+  resubmit?: {
+    initialSlots: DeclaredSlot[];
+    onSubmit: (slots: DeclaredSlot[]) => Promise<void>;
+    onCancel: () => void;
+  };
 }
 
 const blank = (): DeclaredSlot => ({ name: '', game: '' });
 
-export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, onJoin }: Props) {
+export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, onJoin, resubmit }: Props) {
   const [advId, setAdvId]   = useState<string>('');
-  const [slots, setSlots]   = useState<DeclaredSlot[]>([blank()]);
+  const [slots, setSlots]   = useState<DeclaredSlot[]>(() => {
+    // A resubmit starts from the last declaration, name and game only — the server
+    // keeps everything else a slot carries (status, merc, bonuses) by position.
+    const prev = resubmit?.initialSlots.map(s => ({ name: s.name ?? '', game: s.game ?? '' })) ?? [];
+    return prev.length > 0 ? prev.slice(0, MAX_SLOTS) : [blank()];
+  });
   const [yamlText, setYaml] = useState<string | null>(null);
   const [yamlName, setName] = useState<string>('');
   const [busy, setBusy]     = useState(false);
@@ -75,7 +91,7 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
     ? checkWorldCount(parsed.slots.length, { count: filled.length })
     : null;
 
-  const canSubmit = !!advId && !!yamlText && !pbBlocked && !countErr
+  const canSubmit = (!!resubmit || !!advId) && !!yamlText && !pbBlocked && !countErr
     && blanketBlock.length === 0
     && filled.length >= Math.max(1, floor) && filled.length <= MAX_SLOTS && !busy;
 
@@ -126,36 +142,44 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
       // Upload FIRST: the callable verifies the object exists, so a join can
       // never commit without one.
       await uploadYaml(getCurrentSeason(), 'challenge', coord, uid, yamlText);
-      await onJoin(advId, filled);
+      if (resubmit) await resubmit.onSubmit(filled);
+      else          await onJoin(advId, filled);
     } catch (err) {
-      setError((err as Error)?.message ?? 'Could not join.');
+      setError((err as Error)?.message ?? (resubmit ? 'Could not resubmit.' : 'Could not join.'));
     } finally {
       setBusy(false);
     }
   }
 
-  if (freeAdvs.length === 0) {
+  if (!resubmit && freeAdvs.length === 0) {
     return <div className="lb-no-adv">All your Adventurers are currently on missions.</div>;
   }
 
+  // A resubmit has no adventurer to pick, so its steps number from 1.
+  const step = (n: number) => (resubmit ? n - 1 : n);
+
   return (
     <div className="lb-join-form">
-      <div className="lb-join-label">1 · Choose an Adventurer</div>
-      <div className="lb-adv-picker">
-        {freeAdvs.map(adv => (
-          <button
-            key={adv.id}
-            className={`lb-adv-pick-btn${advId === adv.id ? ' selected' : ''}`}
-            onClick={() => setAdvId(adv.id)}
-          >
-            <span>{ADV_ICONS[adv.cls] ?? '⚔️'}</span>
-            <span className="btn-adv-name">{adv.firstName} {adv.lastName}</span>
-          </button>
-        ))}
-      </div>
+      {!resubmit && (
+        <>
+          <div className="lb-join-label">1 · Choose an Adventurer</div>
+          <div className="lb-adv-picker">
+            {freeAdvs.map(adv => (
+              <button
+                key={adv.id}
+                className={`lb-adv-pick-btn${advId === adv.id ? ' selected' : ''}`}
+                onClick={() => setAdvId(adv.id)}
+              >
+                <span>{ADV_ICONS[adv.cls] ?? '⚔️'}</span>
+                <span className="btn-adv-name">{adv.firstName} {adv.lastName}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="lb-join-label">
-        2 · Declare your games
+        {step(2)} · Declare your games
         <span className="lb-join-hint">
           {floor > 1
             ? `This challenge needs at least ${floor} games (Horde).`
@@ -192,7 +216,7 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
         </button>
       )}
 
-      <div className="lb-join-label">3 · Attach your config</div>
+      <div className="lb-join-label">{step(3)} · Attach your config</div>
       <input
         type="file" accept=".yaml,.yml" className="lb-join-file"
         onChange={e => { const f = e.target.files?.[0]; if (f) void handleFile(f); }}
@@ -230,9 +254,18 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
       ))}
       {error && <div className="lb-join-finding reject">{error}</div>}
 
-      <button className="lb-join-submit" disabled={!canSubmit} onClick={() => void submit()}>
-        {busy ? 'Joining…' : 'Join the Challenge'}
-      </button>
+      {resubmit ? (
+        <div className="lb-join-actions">
+          <button className="lb-join-submit" disabled={!canSubmit} onClick={() => void submit()}>
+            {busy ? 'Submitting…' : 'Resubmit config'}
+          </button>
+          <button className="lb-join-cancel" disabled={busy} onClick={resubmit.onCancel}>Cancel</button>
+        </div>
+      ) : (
+        <button className="lb-join-submit" disabled={!canSubmit} onClick={() => void submit()}>
+          {busy ? 'Joining…' : 'Join the Challenge'}
+        </button>
+      )}
     </div>
   );
 }

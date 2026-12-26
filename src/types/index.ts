@@ -142,6 +142,15 @@ export interface TileAdventurer {
    * submits anything. Read it through `seatOwesConfig`, never directly.
    */
   yamlAt?: number;
+  /**
+   * The host denied this player's config (`adminDenyChallengeYaml`): the stored
+   * file is deleted and the player is prompted to resubmit, which clears all
+   * three. The same fields, with the same meaning, as on a casino
+   * `GMParticipant`. Server-written only — the rules pin them against the owner.
+   */
+  yamlDenied?:       boolean;
+  yamlDeniedReason?: string;
+  yamlDeniedAt?:     number;
 }
 
 export interface Tile {
