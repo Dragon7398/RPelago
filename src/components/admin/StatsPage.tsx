@@ -6,6 +6,9 @@ import { finaleStarTiers, type FinaleStars } from '../../lib/finaleStars';
 import { normalizeSlots } from '../../lib/slotHelpers';
 import { cardStatsCorpus } from '../../lib/missionLogic';
 import { playerStatus } from '../../lib/gameLogic';
+import { challengeSeats, missionSeats, pageWindow, type Rows, type Tally } from '../../lib/gameStats';
+import { Figure, Pager, StatTable } from '../stats/StatTable';
+import TopGames from '../stats/TopGames';
 import type { AdvSlot, GMMission, TriState } from '../../types';
 
 // ── Mission tallies ───────────────────────────────────────────────────────────
@@ -15,9 +18,6 @@ import type { AdvSlot, GMMission, TriState } from '../../types';
 // missionsHistory. The union (deduped by id) is still taken because an admin state
 // transition can park a mission at `complete` without archiving it, and counting it
 // twice would be worse than counting it once from the wrong node.
-
-interface Tally { live: number; done: number }
-type Rows = { key: string; label: string; tally: Tally }[];
 
 const TRI_ORDER: TriState[] = ['on', 'off', 'special'];
 const TRI_LABEL: Record<TriState, string> = { on: 'On', off: 'Off', special: 'Special' };
@@ -57,130 +57,6 @@ function buildRows(
     rows.push({ key: k, label: k === UNSET ? 'Unset' : (label(k) ?? k), tally: counts[k] });
   }
   return rows;
-}
-
-// `foot` overrides the computed footer for tables that show only a slice of their
-// data (the Top Games list, which is paged), where summing the visible rows would
-// understate. `rankFrom` numbers those rows from their position in the WHOLE list,
-// so page 2 reads 21-40 rather than restarting at 1.
-// ── Game titles ───────────────────────────────────────────────────────────────
-//
-// On a casino seat `slot.game` is NOT hand-typed: parseApYaml lifts it verbatim
-// from the `game:` field of the player's uploaded config and the manifest rows are
-// read-only, so the only thing that ever reaches this field is a string Archipelago
-// itself already accepted — and AP requires an exact match against the APworld name
-// or the world won't load. Titles are therefore canonical on arrival, and the ONLY
-// drift possible is surrounding whitespace and letter case, which is exactly what
-// the grouping key folds. No fuzzy matching is wanted here: two titles that differ
-// by more than case/whitespace are two different APworlds.
-//
-// (Non-casino mission slots are admin-entered through the Missions row editor, so
-// they are the one input under "All missions" scope that isn't YAML-derived.)
-//
-// A weighted `game:` block parses to the RANDOMIZED_GAME sentinel and so ranks here
-// as a game literally named "Randomized". That is intentional and needs no special
-// case: those seats get hand-resolved to a concrete game, exactly as in a
-// non-casino season, and the row corrects itself once they are.
-//
-// Rows are DISPLAYED with the spelling their key saw most often, since the folded
-// key itself would render as lowercase mush.
-//
-// The list is long enough (a season runs well over a hundred distinct APworlds) that
-// a single top-N slice hid most of it, so it is paged (PAGE_SIZE) rather than
-// truncated.
-
-const foldGame = (raw: string) => raw.trim().replace(/\s+/g, ' ');
-
-interface GameAcc { tally: Tally; spellings: Map<string, number> }
-
-function tallyGames(live: GMMission[], done: GMMission[]) {
-  const acc = new Map<string, GameAcc>();
-  const totals: Tally = { live: 0, done: 0 };
-  // Casino slots are created blank by cardsToSlots and only get a game in the
-  // manifest phase, so an unnamed slot is "not chosen yet", not a game called "".
-  let unassigned = 0;
-
-  const walk = (missions: GMMission[], field: keyof Tally) => {
-    for (const m of missions) {
-      for (const p of Object.values(m.participants ?? {})) {
-        for (const s of normalizeSlots(p.slots as AdvSlot[] | Record<string, AdvSlot> | undefined)) {
-          const name = foldGame(s.game ?? '');
-          if (!name) { unassigned++; continue; }
-          const entry = acc.get(name.toLowerCase()) ?? { tally: { live: 0, done: 0 }, spellings: new Map() };
-          entry.tally[field]++;
-          entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1);
-          acc.set(name.toLowerCase(), entry);
-          totals[field]++;
-        }
-      }
-    }
-  };
-  walk(live, 'live');
-  walk(done, 'done');
-
-  const rows: Rows = [...acc.entries()].map(([key, e]) => {
-    const label = [...e.spellings.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
-    return { key, label, tally: e.tally };
-  }).sort((a, b) =>
-    (b.tally.live + b.tally.done) - (a.tally.live + a.tally.done)
-    || b.tally.live - a.tally.live
-    || a.label.localeCompare(b.label));
-
-  // Unique-game counts are a UNION, not a sum: a game running on an in-progress
-  // table and also on a settled one is one unique game but appears in both buckets,
-  // so `live + done` overshoots `total` by however many overlap. Each is counted
-  // independently against the rows and the page says so, rather than presenting
-  // three figures that look like they should add up and don't.
-  const unique = {
-    live:  rows.filter(r => r.tally.live > 0).length,
-    done:  rows.filter(r => r.tally.done > 0).length,
-    total: acc.size,
-  };
-
-  return { rows, totals, unique, distinct: acc.size, unassigned };
-}
-
-// ── Paging ────────────────────────────────────────────────────────────────────
-//
-// Both paged lists (games, players) hold their page un-clamped in state and derive
-// the page actually in effect here on every render. The row set shrinks underneath
-// them — narrowing the scope drops games, a ban sweep drops players — and a page
-// index trusted from state then renders an empty list with no way back.
-const PAGE_SIZE = 20;
-
-function pageWindow(total: number, raw: number) {
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(raw, pages - 1);
-  const from = page * PAGE_SIZE;
-  return { pages, page, from, to: Math.min(from + PAGE_SIZE, total), total };
-}
-
-type PageWindow = ReturnType<typeof pageWindow>;
-
-function Pager({ win, unit, onPage }: {
-  win: PageWindow;
-  unit: string;
-  onPage: (page: number) => void;
-}) {
-  if (win.pages <= 1) return null;
-  return (
-    <div className="dash-stat-pager">
-      <button
-        className="dash-stat-pager-btn"
-        onClick={() => onPage(win.page - 1)}
-        disabled={win.page === 0}
-      >&lsaquo; Prev</button>
-      <span className="dash-stat-pager-info">
-        {win.from + 1}&ndash;{win.to} of {win.total} {unit}
-        <span className="dash-stat-pager-page"> &middot; page {win.page + 1} of {win.pages}</span>
-      </span>
-      <button
-        className="dash-stat-pager-btn"
-        onClick={() => onPage(win.page + 1)}
-        disabled={win.page >= win.pages - 1}
-      >Next &rsaquo;</button>
-    </div>
-  );
 }
 
 // ── Per-player table counts ───────────────────────────────────────────────────
@@ -230,63 +106,6 @@ function tallyPlayerTables(live: GMMission[], done: GMMission[]): Record<string,
     }
   }
   return out;
-}
-
-function Figure({ value, label }: { value: number; label: string }) {
-  return (
-    <div className="dash-stat-fig">
-      <span className="dash-stat-fig-val">{value}</span>
-      <span className="dash-stat-fig-lbl">{label}</span>
-    </div>
-  );
-}
-
-function StatTable({ headLabel, rows, foot, rankFrom }: {
-  headLabel: string;
-  rows: Rows;
-  foot?: { label: string; tally: Tally };
-  rankFrom?: number;
-}) {
-  const total = foot?.tally ?? rows.reduce<Tally>(
-    (acc, r) => ({ live: acc.live + r.tally.live, done: acc.done + r.tally.done }),
-    { live: 0, done: 0 });
-
-  return (
-    <table className="dash-stat-table">
-      <thead>
-        <tr>
-          <th scope="col">{headLabel}</th>
-          <th scope="col" className="num">In Progress</th>
-          <th scope="col" className="num">Complete</th>
-          <th scope="col" className="num">Total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => {
-          const sum = r.tally.live + r.tally.done;
-          return (
-            <tr key={r.key} className={sum === 0 ? 'zero' : undefined}>
-              <th scope="row">
-                {rankFrom !== undefined && <span className="dash-stat-rank">{rankFrom + i}</span>}
-                {r.label}
-              </th>
-              <td className="num live">{r.tally.live}</td>
-              <td className="num done">{r.tally.done}</td>
-              <td className="num total">{sum}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-      <tfoot>
-        <tr>
-          <th scope="row">{foot?.label ?? 'Total'}</th>
-          <td className="num live">{total.live}</td>
-          <td className="num done">{total.done}</td>
-          <td className="num total">{total.live + total.done}</td>
-        </tr>
-      </tfoot>
-    </table>
-  );
 }
 
 // How many rows each end of the popularity table shows. The middle is where the
@@ -400,11 +219,11 @@ export default function StatsPage() {
   // Release/Collect and the chosen game titles all exist on every mission type, so
   // those breakdowns are only unambiguous once the scope is stated. Casino-only is
   // the default because the odds are a casino mechanic (rolled per table); "All"
-  // folds in basic/patrol. The game-TYPE table above is inherently casino and
+  // folds in basic/patrol, plus map challenges for Top Games only (the other
+  // tables here count missions). The game-TYPE table above is inherently casino and
   // ignores this.
   const [scope, setScope] = useState<'casino' | 'all'>('casino');
-  // Both held un-clamped; `pageWindow` derives the page actually in effect.
-  const [gamePageRaw, setGamePage] = useState(0);
+  // Held un-clamped; `pageWindow` derives the page actually in effect.
   const [playerPageRaw, setPlayerPage] = useState(0);
 
   const { live, done } = useMemo(() => {
@@ -439,6 +258,14 @@ export default function StatsPage() {
     return [keep(live), keep(done)];
   }, [live, done, scope]);
 
+  const [liveSeats, doneSeats] = useMemo(() => {
+    const tiles = scope === 'all' ? gameState?.tiles : undefined;
+    return [
+      [...missionSeats(scopedLive), ...challengeSeats(tiles, 'inprogress')],
+      [...missionSeats(scopedDone), ...challengeSeats(tiles, 'complete')],
+    ];
+  }, [scopedLive, scopedDone, scope, gameState?.tiles]);
+
   const releaseRows = useMemo(
     () => buildRows(tallyBy(scopedLive, scopedDone, m => m.release ?? UNSET), TRI_ORDER, k => TRI_LABEL[k as TriState]),
     [scopedLive, scopedDone]);
@@ -446,8 +273,6 @@ export default function StatsPage() {
   const collectRows = useMemo(
     () => buildRows(tallyBy(scopedLive, scopedDone, m => m.collect ?? UNSET), TRI_ORDER, k => TRI_LABEL[k as TriState]),
     [scopedLive, scopedDone]);
-
-  const games = useMemo(() => tallyGames(scopedLive, scopedDone), [scopedLive, scopedDone]);
 
   const playerTables = useMemo(() => tallyPlayerTables(scopedLive, scopedDone), [scopedLive, scopedDone]);
 
@@ -463,7 +288,6 @@ export default function StatsPage() {
       || (a.displayName || a.discordHandle || a.id).localeCompare(b.displayName || b.discordHandle || b.id)),
     [gameState?.players]);
 
-  const gameWin = pageWindow(games.rows.length, gamePageRaw);
   const goldWin = pageWindow(goldRows.length, playerPageRaw);
 
   if (!gameState) return null;
@@ -488,9 +312,9 @@ export default function StatsPage() {
           <button
             key={s}
             className={`dash-stat-scope-btn${scope === s ? ' active' : ''}`}
-            onClick={() => { setScope(s); setGamePage(0); }}
+            onClick={() => setScope(s)}
           >
-            {s === 'casino' ? 'Casino only' : 'All missions'}
+            {s === 'casino' ? 'Casino only' : 'All'}
           </button>
         ))}
       </div>
@@ -506,36 +330,10 @@ export default function StatsPage() {
       </section>
 
       <section className="dash-section">
-        <h3 className="dash-section-title">Top Games Selected</h3>
-        {games.rows.length === 0 ? (
-          <div className="dash-empty">No games chosen yet in this scope.</div>
-        ) : (
-          <>
-            <div className="dash-stat-figures">
-              <Figure value={games.unique.total} label="Unique games" />
-              <Figure value={games.unique.live}  label="…in progress" />
-              <Figure value={games.unique.done}  label="…complete" />
-              <Figure value={games.totals.live + games.totals.done} label="Slots filled" />
-            </div>
-            <StatTable
-              headLabel="Game"
-              rows={games.rows.slice(gameWin.from, gameWin.to)}
-              rankFrom={gameWin.from + 1}
-              foot={{
-                label: games.rows.length > PAGE_SIZE ? `All ${games.distinct} games` : 'Total',
-                tally: games.totals,
-              }}
-            />
-            <Pager win={gameWin} unit="games" onPage={setGamePage} />
-            <div className="dash-stat-note">
-              A game on both an in-progress and a completed mission counts once under Unique games, so the
-              first three figures overlap rather than add up.
-              {games.unassigned > 0 && ` ${games.unassigned} slot${games.unassigned === 1 ? '' : 's'} ${games.unassigned === 1 ? 'has' : 'have'} no game chosen yet.`}
-              {' '}Titles come from each config's <code>game:</code> field, which Archipelago requires to match the
-              APworld exactly, so grouping folds only case and whitespace.
-            </div>
-          </>
-        )}
+        <h3 className="dash-section-title">
+          Top Games Selected{scope === 'all' && ' · Missions and Map Challenges'}
+        </h3>
+        <TopGames live={liveSeats} done={doneSeats} scopeKey={scope} />
       </section>
 
       <section className="dash-section">

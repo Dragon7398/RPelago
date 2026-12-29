@@ -74,7 +74,7 @@ original proposal (refund → no refund).
   statements in `COMPANIONS.md` (per-mission parties vs. a single stored party)
   without forcing the player to re-pick from scratch every time.
 - **Companion XP grants normalize to the floor first**, then add:
-  `newXp = max(stored, floor(playerXP / 25)) + gain`. Without this, a duplicate
+  `newXp = max(stored, floor(playerXP / 6)) + gain`. Without this, a duplicate
   catch or a mission win on a pet sitting at the floor would award XP that
   vanishes into `max()`.
 - **`typeKey` is persisted onto each tile record** in S2. Today the type is
@@ -423,7 +423,7 @@ those first would be wasted work. This is also the first slice needing a
 | Phase 3 — Dungeons & Tower | not started |
 | Traits Phase B (generation) / C (UI) | blocked on open questions 1 and 2 |
 | §0.5.10 Non-casino mission configs (Basic / Patrol / Into the Wilds) | **held** with the `enlistInMission` change; still collected by Discord today |
-| Outskirts missions | **design pending** — see [Outskirts missions](#outskirts-missions--design-pending) |
+| Outskirts missions (City / Kingdom / Island; retires Patrol) | **rules decided**, reward weights open; not built — see [Outskirts missions](#outskirts-missions--design-pending) |
 
 **PHASE 1 IS COMPLETE.** The remaining work is Phase 2 (Companions), Phase 3
 (Dungeons & the Tower) and traits Phase B/C.
@@ -462,14 +462,18 @@ B/C wait on the first two; nothing else does.
 place:
 
 - **Traits** — the three open questions above (traits plan §10).
-- **Level curve and the Advisor** — `ADVISOR_LEVELS` is an empty placeholder
+- **Level curve and the Advisor** — aims decided and a curve drafted (see
+  [S2 level curve](#s2-level-curve--draft)); the level-up rewards are open. `ADVISOR_LEVELS` is an empty placeholder
   (§1.10), and the S2 feat curve is under [Deferred](#deferred-future-designs).
 - **Economy retune** — XP/GP for a ~145-challenge season (see
   [Economy notes](#economy-notes-inputs-to-the-deferred-balance-pass)).
 - **Content authoring** — companion roster, dungeon interiors (§3.2).
-- **Outskirts missions** — what they are, which rules they bend, and how a
-  player-run table counts. See
+- **Outskirts missions** — the rules are decided; the reward weights are not. See
   [Outskirts missions](#outskirts-missions--design-pending).
+- **Earning the Coat of Many Colors** — S2 needs its own way to earn it; the
+  Casino's (completing 4 of 5 table types) does not make sense here. Two routes
+  exist in the code today and need a decision: `completeMission` still grants it
+  for casino tables in any season, and `DEFAULT_S2_SHOP_ITEM_IDS` sells it.
 
 **Hold until the casino season winds down**: the `decayHours` plumbing (§2.6),
 the YAML check on `enlistInMission` (§0.5.10 — config-at-enlist for every
@@ -1256,7 +1260,7 @@ canonical and are S2's casino baseline — nothing in this plan retunes them, an
 ```
 seasons/{id}/players/{uid}/companions/{baseId}  : { xp: number }   // own earned XP
 seasons/{id}/players/{uid}/party                : number[]          // DEFAULT party (pre-fills joins)
-seasons/{id}/players/{uid}/companionOffers/{missionId} : { pair: [number, number], ts: number }
+seasons/{id}/players/{uid}/companionOffers/{missionId} : { pair: [number, number], xp: number, ts: number }
 ```
 
 Per-challenge snapshots (the authoritative party for rewards):
@@ -1266,18 +1270,29 @@ interface TileAdventurer { …; party?: number[]; }
 interface GMParticipant  { …; party?: number[]; }
 ```
 
+**Companion levels were doubled (2026-12-26)** to keep pace with S2's raised XP: 500,
+1,500, 3,000 and 5,000 for levels 2 to 5. An average challenge pays about 335 XP, so a
+companion brought to every one evolves (level 3) after about 5 and maxes out after
+about 15, roughly the pace the old numbers gave at S1's rates.
+
+**The XP floor is 1/6 of the player's XP (2026-12-27)**, up from the original draft's
+1/25. At 1/25 a level 15 player (9,000 XP) gave a floor of only 360, so an unused or
+late-caught companion never left level 1. At 1/6 the floor reaches companion level 2 at
+3,000 player XP (level 9) and level 3, evolved, at 9,000 (level 15). Level 4 would need
+18,000 player XP, so in practice levels 4 and 5 are earned by bringing the companion along.
+
 Slots are **derived, not stored**: `companionSlots(player)` =
-`COMPANION_BASE_SLOTS` (2) + future feat bonuses, capped at
+`COMPANION_BASE_SLOTS` (2) + 1 from level 10 ([S2 feats](#s2-feats--in-progress)) + any future feat bonuses, capped at
 `COMPANION_MAX_SLOTS` (5). No `petSlots` field — a stored number would be one
 more thing to keep in sync with the (not yet designed) feats.
 
 ### 2.2 `src/lib/companions.ts` (pure, fully unit-tested)
 
 ```ts
-export const COMPANION_LEVEL_XP      = [0, 250, 750, 1500, 2500]; // tunable
+export const COMPANION_LEVEL_XP      = [0, 500, 1500, 3000, 5000]; // tunable; doubled 2026-12-26
 export const COMPANION_EVOLVE_LEVEL  = 3;
 export const COMPANION_MAX_LEVEL     = 5;
-export const COMPANION_XP_FLOOR_DIV  = 25;
+export const COMPANION_XP_FLOOR_DIV  = 6;  // was 25; changed 2026-12-27
 export const COMPANION_BASE_SLOTS    = 2;
 export const COMPANION_MAX_SLOTS     = 5;
 
@@ -1309,16 +1324,32 @@ export function companionBonuses(
 `CompanionBonuses` is the summed, additive bundle:
 `{ priorityLocations, excludedLocations, hintLocations, startingHints, startingInventory, checkCountPct, battleGpPct, battleXpPct, puzzleGpPct, puzzleXpPct }`.
 
-The ten companions, their effects, and the five-step value tables come verbatim
-from `COMPANIONS.md`. Evolution is **cosmetic** — the sprite switches at level 3,
-the numbers come from the level, not the form.
+**The roster.** Copied from the design bundle's `COMPANIONS.md` and checked against it,
+with hues from `Companion Roster.dc.html`. Where that file's other numbers differ (XP
+thresholds, floor, mission rewards, party size), this plan wins.
+
+| Base (id) | Evolved (id) | Hue | `effect` | `kind` | L1 | L2 | L3 | L4 | L5 |
+|---|---|---|---|---|---|---|---|---|---|
+| Rivlet (1) | Rivenne (2) | 210 | `priorityLocations` | flat | 2 | 3 | 4 | 6 | 8 |
+| Thistlepaw (3) | Ursabrier (4) | 30 | `battleGp` | pct | 3 | 5 | 7 | 9 | 11 |
+| Terrapin (11) | Boulderapin (12) | 135 | `checkCount` | pct | 5 | 10 | 15 | 20 | 25 |
+| Verdblade (13) | Glaivewing (14) | 155 | `puzzleXp` | pct | 2 | 3 | 4 | 5 | 6 |
+| Corvex (15) | Duskrend (16) | 275 | `excludedLocations` | flat | 2 | 3 | 4 | 6 | 8 |
+| Zaptail (17) | Zaptalon (18) | 65 | `puzzleGp` | pct | 3 | 5 | 7 | 9 | 11 |
+| Guppin (19) | Gushark (20) | 225 | `startingHints` | flat | 1 | 1 | 2 | 2 | 3 |
+| Wyrmkin (21) | Scaldragon (22) | 345 | `startingInventory` | flat | 1 | 1 | 2 | 2 | 3 |
+| Inklet (25) | Krakling (26) | 230 | `hintLocations` | flat | 1 | 2 | 3 | 4 | 5 |
+| Rimefang (29) | Tundrix (30) | 255 | `battleXp` | pct | 2 | 3 | 4 | 5 | 6 |
+
+Every value is **added** to the player's normal allowance or reward. Evolution is
+**cosmetic**: the sprite switches at level 3, and the numbers come from the level.
 
 ### 2.3 Where the effects apply
 
 | Effect | Applied where |
 |--------|---------------|
 | Priority / Excluded / Hint Locations, Starting Hints, Starting Inventory | **YAML allowances** — shown in `SectionYaml` and on the join/enlist panel, since the party is per-challenge |
-| Check Count % | Raises the global **2,000-check ceiling** *and* the **Agile** cap — level-resolved via `resolveTrait` (§0.6), so it scales against `[250, 220, 180, 140, 100]` rather than a fixed 250. Not Sturdy. Surfaced in `SectionYaml` and the trait display |
+| Check Count % | Raises the global **2,000-check ceiling** *and* the **Agile** cap — level-resolved via `resolveTrait` (§0.6), so it scales against `[500, 450, 375, 275, 150]` rather than a fixed 250. Not Sturdy. Surfaced in `SectionYaml` and the trait display |
 | Battle/Puzzle XP % and GP % | Reward math in `awardTileRewards` (tiles) — elite counts as **battle**. Missions are untyped: no % effect, but pets still earn XP |
 
 > **The five allowance effects plug into an EXISTING seam — `yamlLimitsForFeats`.**
@@ -1375,7 +1406,7 @@ second round-trip, no partial state.
 
 ```
 type: 'wilds', label: 'Into the Wilds', icon: '🌿'
-baseMax: 6, xp: 60, gp: 60, traits: null, decayHours: 30
+baseMax: 6, xp: 120, gp: 120, traits: null, decayHours: 30
 release: 'on', collect: 'off', hint: 10
 special: false, repeatable: true
 entryCosts: [{ label: 'Provisions', gold: 500 }]
@@ -1437,7 +1468,9 @@ stay reachable (§Economy notes).
   - `c1` — uniform over all ten base ids.
   - `c2` — never `c1`; prefers an id the player doesn't own; falls back to any
     non-`c1` id when they own everything else.
-  - Writes `players/{uid}/companionOffers/{missionId}`.
+  - Writes `players/{uid}/companionOffers/{missionId}`, including `xp`: what this player
+    earned from the run, with bonuses. A duplicate pick pays it out later, after the
+    mission itself is archived.
 - **`claimCompanionOffer`** (new callable) — validates the offer exists and the
   chosen id is one of the pair; then:
   - new companion → `companions/{id} = { xp: grantCompanionXP(undefined, playerXP, 0) }`
@@ -1460,10 +1493,9 @@ stay reachable (§Economy notes).
 | `CompanionOffer.tsx` | The two-creature choice |
 | `WildsSection.tsx` | Into the Wilds mission cards (enlist / status) |
 
-Sprites → `src/assets/companions/{id}.png` (numeric ids preserved as the DB key),
-Vite glob import, `image-rendering: pixelated`; silhouettes via
-`filter: brightness(0); opacity: 0.5`. Ten base + ten evolutions = 20 files
-copied from the design bundle's `uploads/`.
+Sprites are in `src/assets/companions/{id}.png` (**copied 2026-12-27**, all 20, 192×192;
+numeric ids preserved as the DB key). Load with a Vite glob import, `image-rendering: pixelated`; silhouettes via
+`filter: brightness(0); opacity: 0.5`.
 
 Theme note: each companion carries a `hue`, so the detail/roster cards must be
 checked in light mode and the color-blind themes — ten hues at
@@ -1544,6 +1576,7 @@ level-up (capacity → 2, decision 10), not the 500 GP price.
 | Path | Write |
 |------|-------|
 | `party` | owner or admin; validate: array of numbers, length ≤ `COMPANION_MAX_SLOTS` |
+| tile `adventurers/$advId/party` | **callables only**: pin it in the `$advId` `.validate` like `yamlAt`, because the owner can write that node |
 | `companions/$baseId/xp` | **admin only** (tile completion is an admin action; Into the Wilds goes through the Admin SDK) |
 | `companionOffers` | **`.write: false`** — Cloud Functions only |
 
@@ -1556,6 +1589,47 @@ New/changed functions:
 - `functions/src/companions.ts` — server mirror of the level thresholds, floor
   math and the ten defs. **Add to the dual-copy list in `CLAUDE.md`** alongside
   `ITEM_COSTS` and `casinoEngine.ts`.
+
+### 2.8a Implementation check (2026-12-27)
+
+The roster, sprites, levels, floor, effects, rewards and offer rules are settled. These
+gaps turned up when checking the plan against the code.
+
+**Work the sections above don't mention**
+
+- **The server needs the player level curve.** Party size depends on level 10, and
+  `functions/` has no level math. A database rule can only cap a party at 5, so the join
+  and enlist callables must check party size, ownership and repeats. Followers need the
+  same mirror.
+- **Changing a party after joining needs a callable**, allowed only while the challenge
+  is `available` or the mission is `forming`. A smaller allowance can put an attached
+  config over its limits, so the picker should re-show the warning. Limits stay advisory.
+- **Three config checks must read the party**, not only the player: `JoinChallengeForm`,
+  `CasinoTable` (which subscribes to `feats` alone) and the host's `YamlReview`.
+- **Check Count can't be screened.** Nothing knows a game's check count from its config.
+  Show the raised limit to the player and to the host in `YamlReview`.
+- **`playerReset` must clear** `companions`, `party` and `companionOffers`.
+- **A trigger can fire twice.** `onMissionComplete` must not re-roll an offer that exists
+  or was claimed, so `claimCompanionOffer` should mark the offer claimed, not delete it,
+  and claim it in a transaction.
+
+**Defaults to build unless changed**
+
+- Reward percentages use the companion's level **before** that challenge's XP is added.
+- Companions earn the XP the player actually receives, after any merc's share.
+- Mercs bring no companions. Islands have no party, as with feats.
+- Casino tables take a party like any other mission.
+- With two offers waiting, both can show the same new companion. The second pick is then
+  a duplicate, so a full set can take more than ten runs.
+
+**Needs a decision**
+
+1. Can the same companion be in two parties at once? Players can hold several challenges
+   and missions, so this decides whether a full set is worth having.
+2. Can someone who claims a kicked player's slot bring companions? The config is already
+   fixed, so only the XP and gold effects and companion XP would matter.
+3. Does someone who claims an Into the Wilds slot get the companion offer? They did not
+   pay the 500 gold.
 
 ### 2.9 Help
 
@@ -1892,87 +1966,206 @@ but it will look like one on launch day if the host is not expecting it.
 
 ## Outskirts missions — design pending
 
-> **STATUS: intent recorded (2026-12-20), design not started.** This section
-> captures what Outskirts missions are for and what the build will have to
-> answer. It is on the [design work](#remaining) list. **Do not build from it
-> yet.**
+> **STATUS: rules decided (2026-12-26), reward weights open.** Not built. The
+> weights wait on the trait difficulty numbers, and the build waits on the
+> [dependencies](#dependencies) below.
 
-### Intent
+### Decided
 
-A new mission type for the things a normal mission does not allow:
+Outskirts missions are created **by players**, in three tiers unlocked by level.
+**Any player may join any of them**; only creating one is level-gated.
 
-- **Rule-bending missions** — a mission that deliberately relaxes, or tests
-  breaking, a rule every other mission enforces. This gives players flexibility
-  the standard types cannot, and lets a rule change be trialled on one mission
-  before it applies season-wide.
-- **Player-run tables** — a player runs their own Archipelago table, and it
-  counts as an RPelago mission.
+| | City | Kingdom | Island |
+|---|---|---|---|
+| Level to create | 4+ | 6+ | 8+ |
+| What it is | A normal mission with a rule bent | The same, more relaxed | A player's own Archipelago, shown as an RPelago mission |
+| Large changes | 1 | 1–3 | n/a, the host sets the rules |
+| Traits | 1–2 | 1–5 | n/a |
+| Release / Collect / Hint | One of 3 presets | Each set separately | n/a |
+| Seats | 5–8 | 5–16 | The host decides |
+| Decay per seat | 24h, 30h or 36h | 24h, 30h or 36h | None |
+| XP / gold | Computed from the choices | Computed from the choices | Flat amount set at approval; the host gets a multiple |
+| Uses a mission claim | Everyone seated | Everyone seated | **The host only** |
+| Admin approval before it is visible | No | **Yes** | **Yes** |
+| Settlement | As a normal mission | As a normal mission | Manual, by the admin |
 
-### What the design has to settle
+- **The large changes** are:
+  - allow Keymaster's Keep;
+  - allow Manuals;
+  - the maximum games per player;
+  - the maximum total checks;
+  - looser caps on starting items, hints or excluded locations;
+  - the meta-game share, raised from 50% to **at most 75%**;
+  - a required genre or theme.
+- **Reward follows the choices.** Large changes, traits and the room-settings
+  preset together set what a City or Kingdom mission pays, on a base that grows with
+  the number of players at deploy.
+- **Island hosts write their own description**, since the mission is not one
+  RPelago knows anything about.
+- **An Island host is paid a multiple** (below), for the work and for a claim that
+  stays busy for the whole mission. So the claim is **not** released early when their own
+  slots finish, unlike every other claim.
+- **Outskirts retire Patrol.** They are meant to be a more enjoyable mix than one
+  generic repeatable mission. See [Retiring Patrol](#retiring-patrol).
 
-1. **Which rules can bend, and who decides.** The rules live in several layers,
-   and each needs an explicit answer:
-   - **Config screening** — the progression-balancing block, the blanket-target
-     block and the advisory caps (`apYaml.ts`).
-   - **Slot rules** — 1–5 slots per player (`assertSlotsValid`).
-   - **Traits.**
-   - **Room settings** — Release / Collect / hint.
-   - **Seats** — seat count and decay.
-   - **Claims** — claim capacity.
+**Creating one**
 
-   ⚠️ `checkBlanketTargets` is built with **no exception path** on purpose (see
-   CLAUDE.md). Bending it is a decision to make out loud, not a flag to flip.
-2. **How a bend is expressed.** One likely shape is an overrides record on the
-   mission that screening and validation read, instead of the hard-coded values
-   they read today. Everything rendering the rules text (`SectionYaml`,
-   `YamlRulesLightbox`) would read it too, so what a player is told and what
-   they are checked against cannot drift. Client screening and the server's
-   checks must agree, as they do for the casino.
-3. **Who hosts a player-run table.** Every host action today is the global
-   admin's:
-   - generating the room and pasting the link;
-   - Sync;
-   - config download and deny (`requireAdmin`);
-   - kick / void;
-   - settlement — `completeMission` is a **client** write that the admin's
-     browser makes.
+- **Nobody can create one at launch, and that is intended.** Outskirts are a step
+  up from the opening missions: Basic Training, Into the Wilds and the Casino. No
+  admin-seeded City missions are needed.
+  ⚠️ On the **current** curve this is not quite true: the 10% S1 carry-over starts
+  one player at 446 XP, which is level 3 (300 XP). The
+  [draft S2 curve](#s2-level-curve--draft) puts level 3 at 500, and City now needs level 4.
+- **One hosted Outskirts mission per player at a time, across all three tiers**,
+  whatever their claim capacity. This is its own check; the claim does not cover
+  it once the Advisor raises capacity.
+- **City opens immediately. Kingdom and Island need admin approval** before they
+  are visible.
+- **The admin runs City and Kingdom rooms** as today: review configs, generate,
+  sync, kick, settle. The creator picks the options, can lower the seat count, and
+  plays a seat.
 
-   A player host needs some of these scoped to their own mission, without
-   handing out admin. Decide which, and how the server checks them (a per-mission
-   host id, checked beside `requireAdmin`).
-4. **How a player-run table proves it ran.** Rewards are only as trustworthy as
-   the room record. Cheesetracker sync and room pace already read an AP room
-   independently of who hosts it, which may be enough. Decide what the host can
-   and cannot self-report.
-5. **Rewards and economy.** Does an Outskirts mission:
-   - pay what a Patrol pays;
-   - pay a different rate;
-   - pay variably by the rules it bends, or nothing beyond completion credit?
+**City and Kingdom rules**
 
-   Decide alongside the S2 economy retune.
-6. **Claims.** Does an Outskirts seat consume a mission claim? The finale's
-   `holdsMissionClaim` is the precedent for a type that doesn't. Restriction,
-   kick records and mercs each need a yes or no.
-7. **Configs.** Does it collect a config at enlist like every other non-casino
-   type (§0.5.10)? Or does a player-run table collect its own, outside RPelago?
-8. **Status reports.** Do Outskirts worlds enter the official report and charge
-   `statusIncidents`? Who is pinged on a player-run table?
+- **Reward is signed.** Each trait and change carries a weight: harder raises the
+  reward, easier lowers it, and most rule bends are **neutral**. KMK and Manuals
+  are neutral too: they are usually left out because they make a mission longer,
+  not harder.
+- **KMK and Manuals, when allowed, are limited to one per player.**
+- **Maximum games per player** can be set up to 8 (normally 5), as one large change.
+  **The creator cannot set a minimum**: Horde is how a mission requires more games.
+- **Traits count one pick each, whatever their level.** The level shows up in the
+  reward instead.
+- **City presets:** Standard (Release on, Collect off, 10% hints), Relaxed (both
+  on, 5%), Strict (both off, 15%). Kingdom sets each of the three separately, and may
+  also use the custom (`special`) setting for Release and Collect.
+- **The creator picks the seats and the decay speed**: fast (24h), average (30h) or
+  slow (36h). Decay is always one seat per window, at any size.
+- **The creator or admin can lower the seat count any time before it deploys.**
+  This is the answer to a big mission filling slowly: 16 seats with 6
+  players would wait 10 windows (10 to 15 days), and cutting it to 12 takes 4 of
+  those off. It can only go down, and never below the players already seated;
+  lowering it to that number starts the mission.
+- **Numeric ranges.** Maximum total checks: up to 5,000 (normally 2,000). The
+  minimum stays at 50: Sturdy raises it, and Agile lowers the maximum. Hints,
+  priority and excluded locations: up to 3× the normal cap. Starting items: up to
+  3 (normally 0). Kingdom hint cost: 5–25%.
+- **A Kingdom allowing both KMK and Manuals** lets each player bring one of each.
+- **Every trait is eligible except Bifurcated**, which splits the world into two
+  rooms.
+- **If the creator leaves before it deploys**, the mission carries on as long as
+  anyone else is seated.
+- **Never bendable:** the blanket `Everything` / `Everywhere` block and the
+  progression-balancing ceiling.
+
+**Island**
+
+- **The roster can be matched to RPelago players later.** The host runs the
+  Archipelago their own way, and participants are linked to player records
+  afterwards so rewards can be paid. Joining inside RPelago is not a precondition.
+- **At most 3 active Islands at once**, season-wide. This is a tunable number, to
+  raise if they prove popular.
+- **The host's claim is taken at approval.**
+- **The host submits the roster** as Discord handles, and the admin confirms it at
+  settlement.
+- **A participant is paid for reaching their goal**, a flat amount the admin sets
+  at approval. Nothing is paid until the world itself settles.
+- **The host's payout scales with the size of the mission**, as a multiple of the
+  participant amount:
+
+  | Players | Host multiplier |
+  |---|---|
+  | 8 or fewer | 2× |
+  | 9–16 | 2.5× |
+  | 17 or more | 3× |
+
+  This is the host's whole payout, not an extra on top of a participant's share.
+  Size is everyone on the confirmed roster except the host, goaled or not.
+- **Tracking**: the host supplies a room or tracker link. We sync it to show
+  progress, but it stays out of the status report and charges no incidents.
+- **After approval the host may change** the description and the roster.
+  Description edits are logged.
+- **If the host abandons it**, the admin may still pay the players who finished.
+  The host is paid nothing.
+- **With 3 already active, a fourth can still be proposed** and waits unapproved.
+  Pending proposals do not count toward the 3, but do count as that host's one
+  Outskirts mission.
+
+**All tiers**
+
+- **Restricted players** may join any tier but may not create one.
+- **Mercs** follow the normal rules in City and Kingdom. Islands have none.
+- **They appear in the Town Hall**, in Patrol's place.
+
+### Remaining work
+
+The rules above are settled. What is left is approving the **reward weights**. A
+first draft covering traits, large changes, Release / Collect / Hint and the floor
+and ceiling per tier is in the [traits plan §3a](season-2-traits-plan.md).
+
+### Dependencies
+
+- **Trait difficulty weights** (traits plan §10) are the same numbers the City and
+  Kingdom reward formula needs. Set them once, and allow **negative** weights:
+  some traits make a mission easier.
+- **The S2 level curve** decides how soon each tier unlocks. The server has no
+  level math today, and a level-gated create call needs it. So does the Advisor.
+- **Config at enlist (§0.5.10)** comes first. City and Kingdom are that flow with
+  different limits passed in.
+- **The economy retune** should include the reward formula and the host bonus.
 
 ### Engineering notes for when it is built
 
-- **A new `GMMissionType` inherits every mission path silently.** This is the
-  finale's lesson (CLAUDE.md: "inheritance is silent"). Every callable and
-  helper that branches on `m.type` must decide explicitly which side Outskirts is
-  on:
+- **Store the choices on the mission, frozen at creation**, along with the reward
+  they produced. Config screening, slot validation and the rules text all read
+  that record, so what a player is told and what they are checked against cannot
+  drift. The server computes the reward; the client only previews it.
+- **Three existing limits need to accept it**: `checkBannedGames` (KMK / Manuals,
+  which has no exception path today), the 1–5 slot rule (`assertSlotsValid`,
+  `MAX_SLOTS`) and the advisory caps (`checkYamlLimits`, which already takes its
+  limits as an argument). **Check counts are not screened anywhere**; that limit is
+  rules text the admin enforces by hand, so a bend to it is text only.
+- **Mission traits still use the S1 `{ value }` shape**, and the random target
+  rolls (Stunning, Taunt, Thief) exist only for tiles. Leveled traits on missions
+  are new work.
+- **City and Kingdom fit the ordinary mission lifecycle. Island does not**: it
+  needs a proposed / approved step, no config, no automatic deploy, and
+  settlement from an admin-confirmed roster. Consider two mission types.
+- **A new `GMMissionType` inherits every mission path silently** (the finale's
+  lesson in CLAUDE.md). Every callable and helper that branches on `m.type` must
+  decide explicitly:
   - enlist / stand-down / kick / claim;
   - `missionPendingAction`;
-  - `deployMission`'s replacement-cohort spawn;
+  - `deployMission`, which must **not** spawn a replacement: these are created on
+    demand;
   - `completeMission`;
-  - `tickSlotStatuses`;
+  - `tickSlotStatuses`, including the early claim release an Island host is
+    exempt from;
   - the profile triggers.
-- `MISSION_DEFS` and anything keyed `Record<GMMissionType, …>` need an entry.
-- If it reuses §0.5.10's config-at-enlist, build that first. Outskirts then
-  only adds overrides on top of it.
+- **Lowering seats is a new control for the admin too.** Today the admin can only
+  force-deploy; nothing edits `baseMax`. Treat the number entered as the seats
+  open **now**: `baseMax` is the starting figure that decay is subtracted from, so
+  setting it to 15 directly after 3 windows would leave 12. Lower `baseMax` by the
+  same amount instead. It must be a callable that checks the creator, re-reads the
+  seated count, and runs the deploy check afterwards.
+- **Decay speed is per mission**, so it needs the stamped `decayHours` from §2.6.
+  That plumbing is already planned and is on hold for the casino season.
+- **Games per player must agree with Horde**: a Horde floor above the chosen
+  maximum is unjoinable, so refuse that combination at creation.
+- **Island joiners hold no claim**, which is the finale's `holdsMissionClaim`
+  precedent, but here it differs by seat within one mission.
+- `MISSION_DEFS` and anything keyed `Record<GMMissionType, …>` need entries.
+
+### Retiring Patrol
+
+- Stop creating it: `seedInitialMissions` no longer seeds it, and any Patrol still
+  open at the switch must deploy without spawning a replacement.
+- **Keep the `patrol` definition.** Archived S1 missions still render from it.
+- **Into the Wilds must ship first.** It is still unbuilt (Phase 2), and with
+  Outskirts locked at launch it and the Casino are the only repeatable missions.
+  If S2 opens without it, keep Patrol until it lands.
+- Mentions of Patrol elsewhere in this plan (§0.5.10, §2.6) describe the current
+  code. Read them as "ordinary non-casino missions" once this ships.
 
 ## Testing
 
@@ -2000,7 +2193,7 @@ Extends `npm run test:unit` (`tests/lib`, `tests/casino`) and `npm run test:rule
 
 **Phase 2**
 
-- `tests/lib/companions.test.ts` — level boundaries (249/250, 749/750, …);
+- `tests/lib/companions.test.ts` — level boundaries (499/500, 1499/1500, …);
   floor behaviour as player XP rises; `grantCompanionXP` normalization;
   additive stacking of two same-effect pets; evolution at level 3;
   `companionSlots` cap.
@@ -2072,6 +2265,31 @@ Not a balance pass — just the S2 gold picture assembled in one place, since th
 inflows and sinks are being designed in three separate phases and no single
 document currently sees all of them.
 
+> **Decided (2026-12-26): challenges pay ×1.5 and missions ×2**, in XP and gold,
+> except casino gold, to handle expected inflation. With that included, challenges
+> add 15 XP per required adventurer (S1: 5), and missions add 10 XP and 10 gold per
+> player above 5. The gap is deliberate, to encourage play on the map. See
+> [traits plan §3a](season-2-traits-plan.md).
+
+**The casino is in line with the raised rewards; leave its gold alone** (checked
+2026-12-26 against 465 settled non-finale seats):
+
+| | XP | Gold |
+|---|---|---|
+| Average challenge | ~335 | ~505 |
+| **Casino seat, 4.4 games on average** | ~140 (doubled) | **+233 net** |
+| City, 5 players, Standard with light traits | 140 | 140 |
+| Kingdom, 5 to 16 players | 120–520 | 120–520 |
+| Into the Wilds | 120 | 120, less the 500 fee |
+
+- Net gold depends on how many games a seat commits: about +63 for 2 games, +131 for
+  3, +197 for 4 and +276 for 5.
+- 80% of seats netted between +105 and +344. The worst lost 137.
+- A map season pays penalty gambits in XP instead of gold, which takes about 20 to 40
+  gold off a seat that plays one.
+- It pays more gold than most other missions and only average XP, which suits a
+  casino. Challenges still pay about twice as much of both.
+
 **S2 runs hotter than S1 by design.** Three independent changes push gold up:
 
 - **Casino payouts carry forward.** The S1.5 numbers are canonical and become
@@ -2082,13 +2300,13 @@ document currently sees all of them.
   carrying a large S1.5 balance start ahead as well (`max(final, 250)`).
 - **Chests** add roughly **1,200 GP** to a thorough player across the 12 chests
   (§3.5) — a brand-new source with no S1 equivalent.
-- **Companions** are the largest new sink: **4,400 GP net** for the full set.
+- **Companions** are the largest new sink: **3,800 GP net** for the full set.
 
 **Collecting all ten companions costs exactly 10 Into the Wilds runs.** The offer
 algorithm draws `c2` from *unowned ids other than `c1`*, falling back only when
 that set is empty — so an unowned creature is always on offer, including at 9/10
-owned. There is no duplicate tax and no variance: 10 × 500 GP out, 10 × 60 GP
-back, plus 600 XP. That is the floor, not a guarantee — the fee is never
+owned. There is no duplicate tax and no variance: 10 × 500 GP out, 10 × 120 GP
+back, plus 1,200 XP. That is the floor, not a guarantee — the fee is never
 refunded, so each stand-down adds another 500 GP to a player's total.
 
 > **The binding constraint on a full companion set is mission throughput, not
@@ -2108,14 +2326,350 @@ XP/GP retune rather than stretching `econ` to do both.
 
 ---
 
+## S2 level curve — DRAFT
+
+> **STATUS: aims decided (2026-12-26), numbers are a first draft.** They move with
+> the XP raise and with the level-up rewards, which are still being designed.
+
+### Aims
+
+- **Level 15 is the cap. Level 10 is roughly the average player** at season's end.
+- **Players: 100–150% of the casino season.** 111 people played at least one casino
+  table, so plan for about 110–165. S1 (26 active) was run in a side server and is
+  not a guide to numbers.
+- **toto00 does not start at level 3.** The 10% carry-over gives 446 XP, so level 3
+  must sit above that.
+
+### Challenge size
+
+S1 paid out 235 challenge places to 26 players, about 9 each. S2 has about 147
+challenges. At S1's sizes that is 915 places, or only 5 to 8 per player, so the map
+would run out before the players did. Raising the sizes restores S1's rate:
+
+| | S1 sizes (4–8, Elites 6–12) | **S2 (Battles 6–10, Puzzles 8–12, Elites 10–16)** |
+|---|---|---|
+| Adventurer places | 915 | **1,313** |
+| Challenges each, 111 players | 8.2 | **11.8** |
+| Challenges each, 135 players | 6.8 | **9.7** |
+| Challenges each, 167 players | 5.5 | **7.9** |
+
+Trade-off: bigger rooms take longer to fill, and one slow player holds up more people.
+
+### Model players
+
+An average challenge pays about 335 XP and 505 gold: 290 XP for a Battle, 370 for a
+Puzzle and 475 for an Elite. An average mission pays about 140
+XP and 180 gold, taking half of them as casino seats. These totals leave out the
+starting 500 gold, any S1 carry-over, and Into the Wilds fees.
+
+| Player | Challenges | Missions | XP | Final level | Gold |
+|---|---|---|---|---|---|
+| Devoted | 16 | 4 | 5,940 | **12** | 8,790 |
+| Normal | 8 | 8 | 3,810 | **10** | 5,480 |
+| Unlucky | 3 | 14 | 2,970 | **8** | 4,030 |
+| Top (S1's busiest pace) | 25 | 12 | 10,090 | **15** | 14,780 |
+
+- **Devoted**: plays the map first. S1's five busiest players did 14 to 25 challenges
+  and 2 to 6 missions.
+- **Normal**: about the same number of each. **Level 10 is set to this player.**
+- **Unlucky**: rarely gets a challenge place, and fills the time with missions.
+- The mix fits the map: 30 devoted, 70 normal and 35 unlucky players use 1,145 of the
+  1,313 places.
+
+### Draft curve
+
+| Level | Total XP | Step | Unlocks (Outskirts) |
+|---|---|---|---|
+| 1 | 0 | | |
+| 2 | 200 | 200 |  |
+| 3 | 500 | 300 |  |
+| 4 | 800 | 300 | City |
+| 5 | 1,150 | 350 |  |
+| 6 | 1,550 | 400 | Kingdom |
+| 7 | 2,000 | 450 |  |
+| 8 | 2,500 | 500 | Island |
+| 9 | 3,000 | 500 |  |
+| 10 | 3,600 | 600 |  |
+| 11 | 4,300 | 700 |  |
+| 12 | 5,200 | 900 |  |
+| 13 | 6,300 | 1,100 |  |
+| 14 | 7,600 | 1,300 |  |
+| 15 | 9,000 | 1,400 |  |
+
+- **When the tiers open for a normal player**: City after about 2 of each activity,
+  Kingdom after 3 to 4 of each, Island after 5 to 6 of each. An unlucky player
+  reaches Island late in the season.
+- **A 16-player Kingdom at its ceiling (520 XP) can beat a 16-player Elite** with only
+  Collect off (440). Accepted: it takes the hardest settings and a full room.
+- Seven S1 players start at level 2 from the carry-over. Nobody starts higher.
+
+### Building it
+
+- **The curve must be per season.** `LEVEL_THRESHOLDS` is one constant, and archived
+  S1 profiles read their level from it.
+- `adventurerCountForLevel` grants adventurers automatically at levels 2, 4 and 6. S2
+  replaces that with one automatic grant at 6 and follower picks at 2, 8 and 12 (see [S2 feats](#s2-feats--in-progress)).
+- Companion XP floors derive from player XP (`playerXP / 6`), so raising XP moves
+  them too.
+
+---
+
+## S2 feats — in progress
+
+> **STATUS: five feats recorded (2026-12-26); more to come.** Not built. S1's
+> feats stay retired (§1.10). This is a new set.
+
+### Recent Games and Favorite Games
+
+Two lists on a player's season profile, which the feats below read.
+
+- **Recent Games**: the 10 most recently played games.
+- **Favorite Games**: the 5 most played games this season, most plays first.
+
+**Recent Games updates when a challenge or mission starts for the player.** The new
+order is:
+
+1. games just played that were **already on the list**, in the order they held;
+2. games just played that are **new to it**, alphabetically;
+3. everything else that was on the list, in its old order.
+
+Anything past the 10th drops off. For example, starting a challenge with B, D, Zelda
+and Celeste:
+
+| | List |
+|---|---|
+| Before | A, B, C, D, E, F, G, H, I, J |
+| After | **B, D, Celeste, Zelda**, A, C, E, F, G, H (I and J drop off) |
+
+### What each level gives
+
+| Level | Reward |
+|---|---|
+| 2 | **Follower** |
+| 3 | Feat (Generalist and Specialist join the pool) |
+| 4 | Host City Outskirts |
+| 5 | Feat (Mentor I joins) |
+| 6 | **+1 Adventurer** (everyone); host Kingdom Outskirts |
+| 7 | Feat (Benefactor joins) |
+| 8 | **Follower**; host Island Outskirts |
+| 9 | Feat (Mentor II joins) |
+| 10 | **+1 companion party slot** (2 → 3) |
+| 11, 13, 15 | Feat |
+| 12 | **Follower** |
+| 14 | Nothing yet |
+
+- **A feat pick at every odd level from 3**: 7 at level 15. A normal player (level 10)
+  gets 4, an unlucky one (level 8) gets 3.
+- **Everyone gets a second Adventurer at level 6.** It is not a pick, and does not stop
+  a player from also picking Adventurer as a follower.
+- **Everyone gets a third companion party slot at level 10.** It raises rewards a
+  little: four companion effects add battle or puzzle XP or gold, so a third companion
+  can add another.
+- **A follower pick at levels 2, 8 and 12**, from the five below. ("Follower" is a
+  working name.)
+- Feats sit in **one pool that grows with level**: "from level" is when a feat joins.
+- ⚠️ **The pool is too small so far.** Generalist and Specialist exclude each other, so
+  after level 3 each pick has exactly one feat to take, and none at level 11 and up.
+  It needs at least 3 more feats to fill every pick, and more than that for real
+  choices.
+
+### Followers
+
+Everyone starts with **1 challenge slot** (one adventurer) and **1 mission slot** (the
+guildmaster's claim). Level 6 adds a challenge slot for everyone. At levels 2, 8
+and 12 a player picks one follower, with **no repeats**. A normal player (level 10)
+ends with 2 of these 5, and level 12 gives a third:
+
+| Follower | Extra slot | Bonus |
+|---|---|---|
+| **Adventurer** | +1 challenge | None |
+| **Advisor** | +1 mission, any type | None |
+| **Gambler** | +1 mission, Casino only | Casino fees cost 20% less, and 60% of what you pay goes to the pot (normally 40%) |
+| **Outsider** | +1 mission, Outskirts only | +10% rewards from Outskirts missions |
+| **Trainer** | +1 mission, Into the Wilds only | Into the Wilds costs 20% less (400 gold instead of 500), and companions earn +10% XP from it |
+
+- **Gambler, worked through**: a 150 gold Blackjack seat costs 120, and the pot gets 72
+  instead of 60. The player saves 30, the table gains 12, and the house keeps 48
+  instead of 90.
+- **Outsider has nothing to use at first.** No Outskirts exist until someone reaches
+  level 4 and hosts one, so the level 2 pick screen should say so.
+- **Outsider's +10%** covers XP and gold, on top of the final reward, so it can pass the
+  +100% ceiling. It includes Islands, for hosts and participants. Its slot can hold an
+  Island host's claim, and hosting stays limited to one at a time.
+- **Gambler's discount** covers every fee: ante, reroll and Hold 'Em play-on. The gold
+  needed to sit down drops to match.
+- **Trainer's companion bonus** applies to each companion's share: 132 XP instead of 120
+  for a run. The player's own XP is unchanged.
+- **Challenge slots**: 1 at the start, 2 from level 6, and 3 for anyone who picks
+  Adventurer. S1 reached 4.
+- **Special slots fill before general ones**, so a Gambler's Casino table never takes
+  their Advisor's slot needlessly.
+
+### Feats
+
+| Feat | From level | Effect | Exclusive with |
+|---|---|---|---|
+| **Generalist** | 3 | +5% XP on a challenge or mission when at least one submitted game is not in your Recent Games. Doubled to +10% if that game is not in your Favorite Games either | Specialist |
+| **Specialist** | 3 | +5% XP and gold on a challenge or mission when at least one submitted game is in your Favorite Games | Generalist |
+| **Mentor I** | 5 | Every other player gets +2% XP, doubled to +4% for players below your level. You get **1/4** of the total you give out | |
+| **Benefactor** | 7 | Every other player gets +5% gold, doubled to +10% for players below your level. You get **1/5** of the total you give out | |
+| **Mentor II** | 9 | Every other player gets +3% XP, doubled to +6% for players below your level. You get **1/3** of the total you give out | |
+
+All three apply to challenges and missions, and the player's own share is worked out
+from the **percentages** given, not the XP or gold. With 4 players at or above your
+level and 2 below:
+
+| Feat | Given out | You receive |
+|---|---|---|
+| Mentor I | 4 × 2% + 2 × 4% = 16% | 4% |
+| Mentor II | 4 × 3% + 2 × 6% = 24% | 8% |
+| Benefactor | 4 × 5% + 2 × 10% = 40% | 8% |
+
+**Balance: Generalist and Specialist.** Neither is hard to trigger: one game out of up to five is enough. A game
+missing from the 10 most recent is rarely one of the 5 favorites, so Generalist will
+nearly always pay the doubled 10%. For a normal player who takes one at level 3, that
+is worth about 315 XP over the rest of the season, against about 160 XP and 190 gold
+for Specialist. Those are close enough to be a real choice.
+
+**Balance: Mentor and Benefactor.** The owner's share grows with the room, and high
+levels gain most because more of the room is below them:
+
+| Owner's share | 8 players, 4 of 7 below | 12 players, all below | 16 players, all below |
+|---|---|---|---|
+| Mentor I | 5.5% | 11% | 15% |
+| Mentor II | 11% | 22% | 30% |
+| Benefactor | 11% | 22% | 30% |
+
+### Soft cap on Mentor and Benefactor bonuses
+
+Decided 2026-12-26. Everything a player gets from Mentor and Benefactor feats is added
+up, including their **own share** if they own one, then reduced in bands:
+
+| | XP | Gold | XP, Mentor owner | Gold, Benefactor owner |
+|---|---|---|---|---|
+| Counted in full | first 15% | first 25% | first 20% | first 30% |
+| Counted at half | next 30% | next 50% | next 40% | next 60% |
+| Counted at a quarter | the rest | the rest | the rest | the rest |
+
+The half band is twice as wide as the full one, so it is worth the same amount once
+halved. The final figure rounds **up** to a whole percent. Bonuses from other feats
+(Generalist, Specialist) are outside the cap.
+
+| Incoming | Working | Result |
+|---|---|---|
+| 45% XP | 15 + 30/2 | **30%** |
+| 86% XP | 15 + 30/2 + 41/4 = 40.25 | **41%** |
+| 42% XP (seven Mentor II owners above you) | 15 + 27/2 = 28.5 | **29%** |
+| 30% XP, Mentor owner (16-player room, all below) | 20 + 10/2 | **25%** |
+| 100% gold | 25 + 50/2 + 25/4 = 56.25 | **57%** |
+
+### Rules for the feats above
+
+- **Generalist and Specialist are decided when the config is submitted**, then fixed.
+  Resubmitting checks again.
+- **A play counts once per challenge or mission**, however many slots the game fills.
+  Ties in Favorite Games go to the most recently played.
+- **Claimed and merced slots** never change the lists or earn the bonus.
+- **At the casino, feats raise XP only**, never gold.
+- **Weighted (random) games** earn no bonus, and join the lists once the room settles
+  which game it is.
+- **Island missions** do not count toward the lists.
+- **A player may own both a Mentor feat and Benefactor.**
+- **Mentor II replaces Mentor I**: it requires Mentor I and costs its own pick.
+- **Levels are compared when the room starts**, then fixed. The same level counts as
+  not below.
+- **Feat and follower picks are permanent**, unless the admin changes one.
+
+### Open questions
+
+1. **At least 3 more feats** to fill every pick.
+2. **What does level 14 give?** *Proposed: something cosmetic, such as a title.*
+
+### Building it
+
+- **The lists must be tracked from the season's first room**, even if the feats ship
+  later. They start empty, and rebuilding the order afterwards would be unreliable.
+- Challenges start from an admin client write and missions from the server, so update
+  the lists in one server trigger on the move to `inprogress`, guarded so a room sent
+  back and restarted does not count twice.
+- **Followers replace the automatic adventurer grants** in `adventurerCountForLevel`
+  (levels 2, 4 and 6). Store the picks on the player record. The server can then read
+  a player's slots directly, which settles the missing server-side level math for
+  claims and makes `ADVISOR_LEVELS` unnecessary.
+- **Slot use can be worked out from the types of the missions held**, with nothing extra
+  stored: count each special type against its own slot first, and the rest against the
+  general ones. `MISSION_CLAIM_CAPACITY` is a flat 1 in `enlistInMission` and
+  `claimMissionSlot`, and `missionClaimCapacity` on the client; all three need this.
+- **The Gambler changes money math in two places**: `seatSpend` (what a seat pays, also
+  used to show net results) and `potContribution` (the 40% cut). Both have a client
+  and a server copy. Re-run `npm run econ` afterwards.
+- Mentor and Benefactor need every player's level and feats saved on the room at the
+  start. Tile rewards (`awardTileRewards`) and missions (`completeMission`) each have
+  their own copy of the S1 feat math, so give both one shared function.
+- Match titles with `gameTitleKey`, which ignores case and spacing. Any game name used
+  as a database key needs a safe encoder (`gameKey` in `profileKeys.ts`).
+- Players must not be able to write the lists, the locked bonus or their own feats.
+  Choosing a feat goes through a callable that checks the level and the exclusive pair.
+
+---
+
+## S2 player seed
+
+Rules decided 2026-12-26. **Not built**: it waits on the last casino tables and
+the remaining S2 design work. Sources are `rpelago_s1` (S1) and `casino_s1`
+(S1.5, "the Casino"); the target is `rpelago_s2`.
+
+### Decided
+
+| # | Rule |
+|---|---|
+| 1 | **Coat of Many Colors** carries over if held in S1 or the Casino. |
+| 2 | **XP** = 10% of final S1 XP, rounded up. No S1 record: 0. |
+| 3 | **Gold** = final Casino gold. No Casino record: 500. A poor run can start a player as low as 250. |
+| 4 | **Banned** players stay banned and disabled. |
+| 5 | **More than one Casino warning** becomes a single starting warning: "Warned X times for the following in the Casino season: [A] [B] [C]". |
+| 6 | **Disabled, not banned**, in the Casino: starts restricted, with the note "Was disabled during the Casino season; starting this season Restricted." |
+| 7 | **Restricted, not banned**, in the Casino: starts active, with the note "Was restricted during the Casino season." |
+
+### Implementation constraints
+
+- **Rule 6 must re-enable the Firebase Auth account.** Disabling a player also
+  disables their login, so changing only the season flag leaves them locked out.
+- **Identify bans from `config/bannedDiscordIds`**, not from `disabled`, which
+  is set for both groups.
+- **Notes are stored as `warnings` entries.** Players have no separate note field.
+- **Carry `joinedAt`** (earliest known). `syncPlayerProfile` copies it to the
+  cross-season profile, so a fresh date would overwrite the real one.
+- **Order**: settle every Casino table, clear S2 playtest data, seed, then flip
+  `activeSeasonId`. The script must refuse to run once S2 is no longer a draft,
+  and needs a dry run that lists each player's result.
+
+### Also decided
+
+- **Exactly one Casino warning is dropped**, on purpose: one mistake, never
+  repeated, earns a clean slate. Rules 6 and 7 still add their note, so a
+  restricted player with one warning starts with one entry, and with two or more
+  starts with two.
+- **Gold is copied as is, with no clamp.** The weekly top-up will have lifted
+  everyone to 250 well before S2 opens. It only runs while the Casino is `active`
+  or `closing`, so do not archive the Casino until a Saturday top-up has run after
+  the last table settles. The dry run should flag any balance under 250.
+- **Carry name color.**
+- **Record final S1 XP in `xpHistory`**, which the admin card already shows.
+- **Do not carry** Coat progress (`casinoGamesCompleted`), S1 items other than the
+  Coat, S1 feats, or Basic Training completion.
+- **Do not carry adventurers.** The old ones have retired; everyone starts with a
+  new one to level.
+
+---
+
 ## Deferred (future designs)
 
-- **S2 feats** — new level curve, higher max level, the Advisor threshold, and
-  the "+1 companion party slot" feat.
+- **S2 feats** — under way, see [S2 feats](#s2-feats--in-progress).
 - **Equipment & consumables** — the expanded backend-driven shop; chest rewards
   become item drops rather than gold-only.
 - **XP/GP retune** for a ~145-challenge season.
-- **S2 seed migration** — gold carry from S1.5 (`max(final, 250)`), fresh player
-  records.
+- **S2 seed migration**: rules decided, script not written. See
+  [S2 player seed](#s2-player-seed).
 - **Multi-phase Sorcerer encounter** — the dungeon bundle flagged that a
   single-tile boss may want a staged fight; S2 ships it as one Elite-shaped tile.

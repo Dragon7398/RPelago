@@ -104,8 +104,8 @@ loadout and the equipment interaction, both open (§10).
 > Several traits are *easier* at L1 than their S1 equivalents: Stunning L1 is
 > "several of its locations excluded" vs S1's "all locations excluded"; Aerial L1
 > accepts "Jump, Fly, or short+ range" vs S1's "Fly or Ranged Weapon"; Enduring
-> L1 is 90% vs S1's 95. Agile, Sturdy and Horde L1 match their S1 defaults
-> exactly. Authoring sets levels deliberately — there is no bulk default to 1.
+> L1 is 90% vs S1's 95; Agile L1 is 500 checks vs 250. Sturdy L1 is harder (250 vs
+> 150), and only Horde L1 is unchanged. Authoring sets levels deliberately — there is no bulk default to 1.
 
 ---
 
@@ -124,7 +124,7 @@ apostrophe (U+2019) — preserve it.
 | 4 | In order to engage this enemy, one of your games must feature the ability to Fly or use a long+ range weapon. |
 | 5 | In order to engage this enemy, one of your games must feature the ability to attack with a ranged weapon while flying, or use an extreme range weapon. |
 
-### Agile — max 5 — values `[250, 220, 180, 140, 100]` — *Caps total checks*
+### Agile — max 5 — values `[500, 450, 375, 275, 150]` — *Caps total checks*
 `Your slot may not have more than {value} checks.`
 
 ### Camouflage — max 3 — values `[10, 25, 50]` — *Raises hint cost until first goal*
@@ -149,7 +149,7 @@ Template: `After submitting your slot, one or more of your settings will be rand
 ### Horde — max 3 — values `[2, 3, 4]` — *Minimum number of games per slot*
 `Your slot must have at least {value} games.`
 
-### Sturdy — max 5 — values `[150, 200, 250, 300, 400]` — *Minimum number of checks per slot*
+### Sturdy — max 5 — values `[250, 350, 500, 700, 1000]` — *Minimum number of checks per slot*
 `Your slot must have at least {value} checks.`
 
 ### Stunning — max 3 — multi from L3 (`min 1, max 5, def 2`, noun "stunned")
@@ -191,6 +191,169 @@ name + description only.
 | **Physical Resist** | In order to engage this enemy, your slot must involve magic. (Subject to discussion with admins.) |
 | **Puzzling** | An additional Jigsaw will be added to this challenge as a Public slot. |
 | **Unbalanced** | Progression balancing will be set to 0 for this challenge. |
+
+---
+
+## 3a. Difficulty weights — DRAFT
+
+> **STATUS: first draft (2026-12-26), not approved.** Resolves §10 item 1 once
+> agreed. `difficulty` stays unset in `src/lib/traits.ts` until then.
+
+**The unit is a percentage of the reward.** `calcDifficultyBonus` in `tileGen.ts`
+already pays +25 for Release off, +25 for Collect off and +15 for each `special`,
+as one additive percentage on XP. Trait weights join that sum, so Aerial at +25 is
+worth exactly as much as playing with Release off.
+
+`total % = 100 + release/collect bonus + sum of trait weights`
+
+**What earns a weight:** something every player is *made* to deal with. Something a
+player is merely *allowed* to do (bring a KMK, bring more games) is neutral.
+
+### Leveled traits
+
+| Trait | L1 | L2 | L3 | L4 | L5 | Reasoning |
+|---|---|---|---|---|---|---|
+| Aerial | +5 | +10 | +15 | +25 | +35 | L1 is met by nearly any game with a jump; L5 leaves very few |
+| Agile | 0 | 0 | −5 | −10 | −15 | Caps checks, so the world is shorter. The only trait that lowers the reward |
+| Camouflage | +5 | +10 | +20 | | | Temporary: it ends at the first goal |
+| Cursed | +5 | +15 | +25 | | | |
+| Enduring | +20 | +25 | +30 | +40 | | **Full value only with Release and Collect both off.** See below |
+| Horde | +5 | +15 | +25 | | | |
+| Sturdy | +5 | +10 | +20 | +30 | +40 | Raised at L3–L5 for the 2026-12-26 ladder, which reaches 1,000 checks |
+| Stunning | +5 | +10 | +15 | | | L3 is for 2 targets: +10, plus 5 per target after the first |
+| Taunt | +5 | +10 | +15 | | | As Stunning |
+| Thief | +10 | +15 | +30 | | | For 2 targets. L2 (up to 2): +10, plus 5 for the second. L3 (up to 5): +20, plus 10 per extra |
+
+### Binary traits
+
+| Trait | Weight | Reasoning |
+|---|---|---|
+| Bifurcated | 0 | Two worlds, but each is half the size |
+| Confounding | +5 | One extra slot someone has to finish |
+| Puzzling | +5 | The same |
+| Magic Resist | +5 | Plenty of games have no magic |
+| Physical Resist | +10 | Requiring magic rules out more |
+| Unbalanced | +10 | More waiting on other players |
+
+### Combinations
+
+- **Enduring depends on Release and Collect.** Either one sends checks nobody
+  played for, and those count toward the percentage.
+
+  | Release / Collect | Enduring is worth |
+  |---|---|
+  | Both off | Full |
+  | One `special`, the other off | Half |
+  | Both `special` | 0 |
+  | Either one on | 0 |
+
+- **Mutually exclusive** (decided 2026-12-26): Agile with Sturdy, and Magic Resist
+  with Physical Resist. Never both, at any level. The pairs live in
+  `EXCLUSIVE_TRAITS` (`traits.ts`); the admin trait editor enforces them, and
+  generated traits, Outskirts creation and the Sorcerer's loadout must too. S1's
+  boss carried both Agile and Sturdy, so its loadout cannot be copied.
+
+### Applying it
+
+**S2 raises rewards for inflation** (decided 2026-12-26): **challenges pay ×1.5 and
+missions ×2**, in both XP and gold, except casino gold, which stays as it is. The
+figures below already include this. For challenges it multiplies the finished `calcXP`
+result, which raises gold with it (gold is 100–200% of XP).
+
+**Player count.** Challenges scale faster than missions, on purpose, to
+encourage play on the map.
+
+| | Added to the base, before percentages |
+|---|---|
+| Challenges | **15 XP per required adventurer** (S1: 5). Gold follows, at 100–200% of XP |
+| Missions | **10 XP and 10 gold per player above 5** (S1: none) |
+| Casino, Islands | Casino pot unchanged, since it already scales with seats. An Island pays a flat amount |
+
+**Challenge size** (decided 2026-12-26): the S1 ranges leave too few places for S2's player
+numbers. See the [map plan](season-2-map-plan.md#s2-level-curve--draft).
+
+| | S1 | S2 |
+|---|---|---|
+| Battle | 4–8 | **6–10** |
+| Puzzle | 4–8 | **8–12** |
+| Elite | 6–12 | **10–16** |
+
+- Missions count the players **seated at deploy**, not the seats offered. Otherwise a
+  host could open 16 seats, cut to 5 and keep the 16-player reward. The card shows a
+  range until then.
+- In practice this reaches City, Kingdom and a full Into the Wilds (6 seats, so +5).
+  Basic Training tops out at 5 players.
+
+**Challenges.** Add the trait sum to the existing bonus. A battle for 8 with Collect
+off pays about 245 XP, or 265 with Sturdy L2.
+
+**Outskirts (City and Kingdom).**
+
+| | City | Kingdom |
+|---|---|---|
+| Base XP and gold, 5 players | 100 each | 150 each |
+| Base, most players | 130 each (8 players) | 260 each (16 players) |
+| Total modifier | −20% to +100% | −20% to +100% |
+| Resulting range, 5 players | 80 to 200 | 120 to 300 |
+| Resulting range, most players | 105 to 260 | 210 to 520 |
+
+Results round to the nearest 5. The other choices use the same percentages:
+
+| Choice | Weight |
+|---|---|
+| Release off / Collect off | +25 each |
+| Release special / Collect special (Kingdom only) | +15 each |
+| Hint cost | +1 per point above 10%, −1 per point below |
+| → City presets | Relaxed −5, Standard +25, Strict +55 |
+| KMK, Manuals, maximum games per player, check limits, meta-game share | 0 |
+| Looser caps on starting items, hints or excluded locations | −10 |
+| Required genre or theme | +5 |
+
+**Mission limits never overlap a trait.** The creator can raise the maximum number of
+games and the maximum checks, and nothing else. Minimums come only from Horde and
+Sturdy, and a lower check maximum only from Agile, so no trait is ever paid for
+twice.
+
+Worked examples, with 5 players:
+
+| Mission | Modifier | Pays |
+|---|---|---|
+| City: Manuals, Standard, Sturdy L2, Camouflage L1 | +25 +10 +5 = +40% | 140 |
+| City: looser caps, Relaxed, Agile L5 | −10 −5 −15 = −30%, held at −20% | 80 |
+| City: KMK, Strict, Enduring L4, Thief L3 | +55 +40 +30 = +125%, held at +100% | 200 |
+| Kingdom: strict settings, Horde L3, Cursed L2, Stunning L2 | +55 +25 +15 +10 = +105%, held at +100% | 300 |
+
+**Generated battle traits (§6)** spend a budget of the same points:
+
+| Area | Trait budget |
+|---|---|
+| Surface, 1–3 from the Castle | 0–10 |
+| Surface, 4–6 | 10–25 |
+| Surface, 7+ | 20–35 |
+| Dungeons | 30–50 |
+| Tower floors 1 / 2 / 3 | 45–60 / 55–75 / 65–90 |
+
+### Building it
+
+- **The challenge rate is `5 * required` inside `calcXP` (`tileGen.ts`), which S1
+  shares**, as are the 4–8 and 6–12 size ranges in `generateTileStats` (S2 also
+  needs Battles and Puzzles split). Make the
+  rate, the ranges and the ×1.5 per board, so regenerating an S1 tile still gives S1 numbers.
+  Existing S2 draft tiles store their XP and need Regen Stats afterwards.
+- Mission XP and gold double in `MISSION_DEFS` (Basic Training 100 → 200 XP, Into
+  the Wilds 60 → 120 each) and its server copy. The casino's XP floor and gambit XP double too, but
+  only in a map season; the live casino season pays no XP.
+- Missions store `xp` and `gp` at creation, so the player bonus is a new step in
+  `deployMission`, on the server.
+- `difficulty?: number[]` holds one number per level. It cannot express a cost per
+  extra target or Enduring's dependence on Release and Collect, so read weights
+  through one function that takes the level, the target count and both settings.
+- Outskirts rewards are computed on the server, so the weights need a mirrored copy
+  in `functions/src/traits.ts`.
+- **Thief L3 may hit up to 5 players** (decided 2026-12-26). Its text still says "one
+  or two slots" and should read "one or more", as Stunning L3 does. L2 keeps "one or
+  two", which needs a cap of 2 at that level: `multi.max` is one number for the
+  whole trait today.
 
 ---
 
@@ -411,7 +574,7 @@ Recorded here and in [map plan §0.6](season-2-map-plan.md):
 These are deliberately unresolved. **Do not guess at implementation time** —
 each needs a decision first.
 
-1. **Trait difficulty modifiers (T5).** Every trait/level needs an internal
+1. **Trait difficulty modifiers (T5).** **Drafted in §3a, awaiting approval.** Every trait/level needs an internal
    difficulty weight. Two consumers: seeded battle-trait generation (§6) needs
    a budget to spend, and XP/GP are to be modified *significantly* by the total.
    Blocks: generated traits, and the reward retune.
@@ -466,7 +629,8 @@ question 1.*
 - `resolveTrait` — every trait at every level produces the exact verbatim text;
   `{value}` substitution matches the `values` arrays; binary traits return no
   meter data; curly apostrophes survive.
-- Legacy reader — an S1 `{ value: 250 }` Agile entry resolves to L1;
+- Legacy reader — an S1 `{ value: 250 }` Agile entry resolves to L1 but
+  still displays 250 (Agile, Sturdy and Enduring show the number they stored);
   `{ value: 0 }` binary entries resolve to on; unknown values fall back to L1.
 - Camouflage — additive on `hint`, and reverts once a slot goals.
 - Multi-target — rolls exactly `count` **distinct** targets; clamps to the

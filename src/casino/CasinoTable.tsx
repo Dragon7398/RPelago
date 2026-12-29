@@ -17,6 +17,7 @@ import { finaleBoardCost, finaleBoardRefusal } from '../lib/finaleStars';
 import FinaleBoard from './FinaleBoard';
 import {
   parseApYaml, checkWorldCount, checkProgressionBalancing, checkBlanketTargets,
+  checkBannedGames,
   checkYamlLimits, summarizeLimitFindings, type PbFinding,
 } from '../lib/apYaml';
 import { getPlayerFeatIds, yamlLimitsForFeats } from '../lib/gameLogic';
@@ -1162,6 +1163,8 @@ export function CasinoTable() {
   // and its three reset sites are three chances to leave a stale block on screen);
   // every one of those sites also clears yamlText, so deriving cannot go stale.
   const blanketBlock = useMemo(() => (yamlText ? checkBlanketTargets(yamlText) : []), [yamlText]);
+  // Keymaster's Keep and Manuals — a HARD block, derived for the same reason.
+  const bannedBlock = useMemo(() => (yamlText ? checkBannedGames(yamlText) : []), [yamlText]);
   // Settings-cap overages, one row per setting. DERIVED rather than stamped at
   // attach: `feats` loads asynchronously, so a file attached before it arrives
   // would otherwise stay screened against the base caps and accuse a Picky player
@@ -1172,7 +1175,7 @@ export function CasinoTable() {
     [yamlText, yamlLimits],
   );
   const canSubmit = manifestReady === committedCards.length && (yamlText != null || !attachRequired)
-    && !countErr && pbBlock.length === 0 && blanketBlock.length === 0
+    && !countErr && pbBlock.length === 0 && blanketBlock.length === 0 && bannedBlock.length === 0
     // A finale lock is scoped by the row the seat took, so a missing row is
     // unsubmittable. Only reachable by reloading mid-manifest — which sends the
     // player back to the row pick anyway — so this is the belt, not the mechanism.
@@ -1922,6 +1925,9 @@ export function CasinoTable() {
                   {pbBlock.map((f, i) => (
                     <div className="sf-yaml-err" key={`pbe${i}`}>⛔ {f.world}: {f.message}</div>
                   ))}
+                  {bannedBlock.map((f, i) => (
+                    <div className="sf-yaml-err" key={`bge${i}`}>⛔ {f.world}: {f.message}</div>
+                  ))}
                   {blanketBlock.map((f, i) => (
                     <div className="sf-yaml-err" key={`bte${i}`}>⛔ {f.world}: {f.message}</div>
                   ))}
@@ -1956,6 +1962,7 @@ export function CasinoTable() {
                   {attachRequired && !yamlText && <> · <span className="sf-ready-need">config required</span></>}
                   {countErr && <> · <span className="sf-ready-need">wrong game count</span></>}
                   {pbBlock.length > 0 && <> · <span className="sf-ready-need">progression balancing too high</span></>}
+                  {bannedBlock.length > 0 && <> · <span className="sf-ready-need">game not allowed</span></>}
                   {blanketBlock.length > 0 && <> · <span className="sf-ready-need">Everything / Everywhere not allowed</span></>}
                 </span>
                 <div className="sf-foot-acts">

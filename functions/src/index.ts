@@ -895,7 +895,7 @@ const MISSION_DEFS: Record<GMMissionType, MissionDef> = {
     baseMax: 5,
     xp:      100,
     gp:      0,
-    traits:  { sturdy: { value: 150 } },
+    traits:  { sturdy: { value: 250 } },
     release: 'on',
     collect: 'off',
     hint:    8,

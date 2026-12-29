@@ -30,8 +30,8 @@ export default function SectionMissions() {
           <span className="help-tile-icon">🗡️</span>
           <div>
             <strong>Basic Training</strong> — <em>Once per guildmaster, per season.</em>{' '}
-            Up to 5 players, 100 XP reward. Comes with the <strong>Sturdy 150</strong> trait
-            — your slot must have at least 150 checks. A good starting point for new guildmasters.
+            Up to 5 players, 100 XP reward. Comes with the <strong>Sturdy 250</strong> trait
+            — your slot must have at least 250 checks. A good starting point for new guildmasters.
           </div>
         </div>
         <div className="help-tile-row">

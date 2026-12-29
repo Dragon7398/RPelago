@@ -8,7 +8,7 @@ import {
 } from '../../lib/missionLogic';
 import { currentApList } from '../../lib/apLists';
 import { playerHandle } from '../../lib/playerHandle';
-import { checkProgressionBalancing, checkBlanketTargets, checkYamlLimits, summarizeLimitFindings } from '../../lib/apYaml';
+import { checkProgressionBalancing, checkBlanketTargets, checkBannedGames, checkYamlLimits, summarizeLimitFindings } from '../../lib/apYaml';
 import { yamlLimitsForPlayer } from '../../lib/gameLogic';
 import type { PlayerYaml } from '../../firebase/db';
 
@@ -263,6 +263,9 @@ export default function YamlReviewPanel({
             // under us or the block was bypassed — either way it is a deny, not a
             // judgement call: there is no version of this you grant by exception.
             const blanket = checkBlanketTargets(y.text);
+            // Keymaster's Keep or a Manual. Blocked at the player's submit too, so
+            // this mostly catches configs sent in before the block existed.
+            const banned = checkBannedGames(y.text);
             // Settings over this player's caps (inventory / locations / hints).
             // Judged against THEIR limits and advisory on both sides: the player was
             // warned at attach and let through, since exceptions are yours to grant.
@@ -288,6 +291,12 @@ export default function YamlReviewPanel({
                   <span key={j} className={`casino-yaml-pb ${f.severity}`}
                         title={`${f.world}: ${f.message}`}>
                     {f.severity === 'reject' ? '⛔' : '⚠'} PB {f.value}
+                  </span>
+                ))}
+                {banned.map((f, j) => (
+                  <span key={`bg${j}`} className="casino-yaml-blanket"
+                        title={`${f.world}: "${f.game}" is not an allowed game.`}>
+                    ⛔ {f.short}
                   </span>
                 ))}
                 {blanket.map((f, j) => (

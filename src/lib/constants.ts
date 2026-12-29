@@ -463,7 +463,7 @@ export const MISSION_DEFS: Readonly<Record<string, GMMissionDef>> = {
     baseMax:     5,
     xp:          100,
     gp:          0,
-    traits:      { sturdy: { value: 150 } },
+    traits:      { sturdy: { value: 250 } },
     decayHours:  24,
     release:     'on',
     collect:     'off',

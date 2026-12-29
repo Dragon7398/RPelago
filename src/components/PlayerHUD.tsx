@@ -64,6 +64,7 @@ export default function PlayerHUD({ onLoginClick, onProfileClick, onTileClick, o
     return (
       <div className="player-hud">
         <button className="hud-login-btn" onClick={onLoginClick}>⚔ ENTER RPelago</button>
+        <a className="hud-help-btn" href="#stats" title="Game stats" aria-label="Game stats">📊</a>
         <button className="hud-help-btn" onClick={onHelpClick} title="How to play">?</button>
       </div>
     );
@@ -109,6 +110,7 @@ export default function PlayerHUD({ onLoginClick, onProfileClick, onTileClick, o
         </div>
       </div>
       <div className="hud-divider" />
+      <a className="hud-help-btn" href="#stats" title="Game stats" aria-label="Game stats">📊</a>
       <button className="hud-help-btn" onClick={onHelpClick} title="How to play">?</button>
       <button className="hud-logout-btn" onClick={signOut}>LEAVE</button>
     </div>

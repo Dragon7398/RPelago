@@ -84,11 +84,12 @@ const THIEF = [
   'One or two slots will be chosen at random to be thieves. They will steal several important items from the other non-thief slots.',
 ] as const;
 
-const AGILE_V      = [250, 220, 180, 140, 100] as const;
+// Agile and Sturdy are pitched against the season's 50–2,000 check range.
+const AGILE_V      = [500, 450, 375, 275, 150] as const;
 const CAMOUFLAGE_V = [10, 25, 50] as const;
 const ENDURING_V   = [90, 92, 94, 96] as const;
 const HORDE_V      = [2, 3, 4] as const;
-const STURDY_V     = [150, 200, 250, 300, 400] as const;
+const STURDY_V     = [250, 350, 500, 700, 1000] as const;
 
 export const S2_TRAITS: readonly TraitDef[] = [
   { id: 'aerial', name: 'Aerial', max: 5,
@@ -153,6 +154,21 @@ export const S2_TRAITS: readonly TraitDef[] = [
 const BY_ID = new Map(S2_TRAITS.map(t => [t.id, t]));
 export function traitDef(id: string): TraitDef | undefined { return BY_ID.get(id); }
 
+/** Pairs that contradict each other and may never sit on the same world. */
+export const EXCLUSIVE_TRAITS: readonly (readonly [string, string])[] = [
+  ['agile',       'sturdy'],
+  ['magicresist', 'physresist'],
+];
+
+/** The trait `id` can never share a world with, or null when it has none. */
+export function exclusiveWith(id: string): string | null {
+  for (const [a, b] of EXCLUSIVE_TRAITS) {
+    if (id === a) return b;
+    if (id === b) return a;
+  }
+  return null;
+}
+
 export function isLeveled(def: TraitDef): boolean { return (def.max ?? 1) > 1; }
 
 /** True when this trait at this level lets the admin choose a target count. */
@@ -187,6 +203,13 @@ export function traitLevel(entry: TraitEntry | undefined, def: TraitDef): number
   }
   return 1;   // a present S1 entry means "on"
 }
+
+// Traits whose number is guidance only, never enforced. For these a legacy
+// `{ value }` entry shows the number it was STORED with: an archived tile that
+// asked for 250 checks must keep saying 250 after the S2 ladder is retuned.
+// Horde is excluded because its floor is enforced at join from the ladder, on both
+// client and server, and the two must agree.
+const LEGACY_VERBATIM: ReadonlySet<string> = new Set(['agile', 'sturdy', 'enduring']);
 
 // ── Resolution ────────────────────────────────────────────────────────────────
 
@@ -232,12 +255,18 @@ export function resolveTrait(
   // Equipment will narrow this; until then effective === authored.
   const level = Math.min(base, def.max ?? 1);
 
-  const value = def.values ? atLevel(def.values, level) : null;
+  const ladder = def.values ? atLevel(def.values, level) : null;
+  const legacy = entry?.level == null && entry?.value && LEGACY_VERBATIM.has(def.id)
+    ? entry.value : null;
+  const value  = legacy ?? ladder;
+  const text   = legacy != null && ladder != null
+    ? def.describe(level).replace(String(ladder), String(legacy))
+    : def.describe(level);
   const count = hasMultiTargets(def, level) && def.multi
     ? Math.min(Math.max(entry?.count ?? def.multi.def, def.multi.min), def.multi.max)
     : null;
 
-  return { def, level, base, value, count, text: def.describe(level) };
+  return { def, level, base, value, count, text };
 }
 
 /** Every active trait on a tile, in the canonical S2_TRAITS order. */

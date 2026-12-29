@@ -309,6 +309,7 @@ header p {
   border: 1px solid var(--border-glow); background: transparent;
   color: var(--gold-dim); transition: all 0.15s;
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  text-decoration: none;
 }
 .hud-help-btn:hover {
   color: var(--gold); border-color: var(--gold);
@@ -3341,6 +3342,10 @@ body.admin-active { overflow-x: auto; align-items: flex-start; }
 .dash-stat-table td.live  { color: var(--gold); }
 .dash-stat-table td.done  { color: var(--text-muted); }
 .dash-stat-table td.total { color: var(--parchment); font-weight: 600; }
+/* The viewer's own count (player #stats page). Set off by a rule and the "You"
+   heading, so it does not depend on hue. */
+.dash-stat-table .mine { border-left: 1px solid var(--border); }
+.dash-stat-table tbody td.mine { color: var(--gold); font-weight: 600; }
 .dash-stat-table tbody tr.zero th,
 .dash-stat-table tbody tr.zero td { opacity: 0.4; }
 .dash-stat-table tbody tr:hover th,
@@ -3418,14 +3423,39 @@ body.admin-active { overflow-x: auto; align-items: flex-start; }
   border-color: var(--gold-dim); color: var(--gold);
 }
 
+/* ── Player stats page (#stats) ── */
+.stats-page {
+  position: relative; z-index: 1; align-self: flex-start;
+  width: min(calc(100vw - 2rem), 56rem); margin: 0 auto;
+  padding: 0 0 4rem;
+  display: flex; flex-direction: column; gap: 1rem;
+}
+.stats-back {
+  align-self: flex-start; padding: 0.3rem 0.7rem; border-radius: 2px;
+  font-family: 'Cinzel', serif; font-size: 0.62rem; letter-spacing: 0.08em;
+  color: var(--gold-dim); border: 1px solid var(--border); text-decoration: none;
+  transition: all 0.15s;
+}
+.stats-back:hover { color: var(--gold); border-color: var(--border-glow); }
+@media (max-width: 600px) {
+
+  .stats-page .dash-stat-table th, .stats-page .dash-stat-table td { padding: 0.35rem 0.3rem; }
+  .stats-page .dash-stat-table td.num, .stats-page .dash-stat-table th.num { width: 3.4rem; }
+  .stats-page .dash-stat-table thead th { letter-spacing: 0.02em; }
+  .stats-page .dash-stat-table tbody th { overflow-wrap: anywhere; }
+}
+
 /* Rank prefix on the paged Top Games rows — the number is the row's place in the
    whole list, so it is the only thing telling page 3 apart from page 1. Muted and
    tabular so it reads as an index beside the title rather than competing with it. */
 .dash-stat-rank {
   display: inline-block; min-width: 1.6rem; margin-right: 0.35rem;
-  font-family: 'Cinzel', serif; font-size: 0.58rem;
-  color: var(--text-dim); font-variant-numeric: tabular-nums;
+  font-family: 'Cinzel', serif; font-size: 0.62rem;
+  color: var(--text-muted); font-variant-numeric: tabular-nums;
 }
+/* Hanging indent: a long title wraps under itself, not under its rank. */
+.dash-stat-table :is(th, td):has(> .dash-stat-rank) { padding-left: 2.45rem; }
+.dash-stat-table .dash-stat-rank { margin-left: -1.95rem; }
 /* Pager. Disabled ends are dimmed AND non-interactive rather than hidden, so the
    control keeps its position while you page; state is carried by opacity and the
    cursor, never by hue alone. */

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  S2_TRAITS, traitDef, isLeveled, hasMultiTargets, traitLevel,
+  S2_TRAITS, EXCLUSIVE_TRAITS, exclusiveWith, traitDef, isLeveled, hasMultiTargets, traitLevel,
   resolveTrait, resolveTraits, hordeFloor, effectiveHint, splitAroundValue,
   rollTraitTargets, rolledTargets, emptyTraitRoll,
   type TraitEntry,
@@ -61,9 +61,9 @@ describe('verbatim copy', () => {
   });
 
   it('substitutes the per-level numeric parameter', () => {
-    expect(resolveTrait('agile', lv(1))!.text).toContain('250 checks');
-    expect(resolveTrait('agile', lv(5))!.text).toContain('100 checks');
-    expect(resolveTrait('sturdy', lv(5))!.text).toContain('400 checks');
+    expect(resolveTrait('agile', lv(1))!.text).toContain('500 checks');
+    expect(resolveTrait('agile', lv(5))!.text).toContain('150 checks');
+    expect(resolveTrait('sturdy', lv(5))!.text).toContain('1000 checks');
     expect(resolveTrait('enduring', lv(1))!.text).toContain('90%');
     expect(resolveTrait('camouflage', lv(3))!.text).toContain('+50%');
   });
@@ -75,10 +75,21 @@ describe('verbatim copy', () => {
     expect(resolveTrait('horde', lv(1))!.value!).toBeLessThan(resolveTrait('horde', lv(3))!.value!);
   });
 
-  it('matches S1 defaults at L1 for the three traits that carried over unchanged', () => {
-    expect(resolveTrait('agile',  lv(1))!.value).toBe(250);
-    expect(resolveTrait('sturdy', lv(1))!.value).toBe(150);
-    expect(resolveTrait('horde',  lv(1))!.value).toBe(2);
+  it('carries the Agile and Sturdy ladders for the 50–2,000 check range', () => {
+    expect(traitDef('agile')!.values).toEqual([500, 450, 375, 275, 150]);
+    expect(traitDef('sturdy')!.values).toEqual([250, 350, 500, 700, 1000]);
+  });
+
+  it('pairs the contradictory traits both ways', () => {
+    for (const [a, b] of EXCLUSIVE_TRAITS) {
+      expect(traitDef(a), a).toBeDefined();
+      expect(traitDef(b), b).toBeDefined();
+      expect(exclusiveWith(a)).toBe(b);
+      expect(exclusiveWith(b)).toBe(a);
+    }
+    expect(exclusiveWith('agile')).toBe('sturdy');
+    expect(exclusiveWith('magicresist')).toBe('physresist');
+    expect(exclusiveWith('horde')).toBeNull();
   });
 });
 
@@ -112,9 +123,21 @@ describe('multi-target', () => {
 
 describe('legacy S1 entries', () => {
   it('maps a stored numeric parameter back onto its level', () => {
-    expect(traitLevel({ value: 250 }, traitDef('agile')!)).toBe(1);
-    expect(traitLevel({ value: 100 }, traitDef('agile')!)).toBe(5);
-    expect(traitLevel({ value: 150 }, traitDef('sturdy')!)).toBe(1);
+    expect(traitLevel({ value: 500 }, traitDef('agile')!)).toBe(1);
+    expect(traitLevel({ value: 150 }, traitDef('agile')!)).toBe(5);
+    expect(traitLevel({ value: 250 }, traitDef('sturdy')!)).toBe(1);
+  });
+
+  it('shows an archived entry with the number it was stored with', () => {
+    const agile = resolveTrait('agile', { value: 250 })!;
+    expect(agile.value).toBe(250);
+    expect(agile.text).toBe('Your slot may not have more than 250 checks.');
+    expect(resolveTrait('sturdy',   { value: 150 })!.text).toContain('at least 150 checks');
+    expect(resolveTrait('enduring', { value: 95 })!.text).toContain('95% of all checks');
+  });
+
+  it('keeps Horde on its ladder, which is what the server enforces', () => {
+    expect(resolveTrait('horde', { value: 7 })!.value).toBe(2);
   });
 
   it('treats an unrecognised legacy value as level 1, not "off"', () => {

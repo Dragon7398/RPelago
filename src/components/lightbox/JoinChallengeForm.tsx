@@ -6,6 +6,7 @@ import { getCurrentSeason } from '../../firebase/season';
 import { MAX_YAML_BYTES } from '../../firebase/yamlPaths';
 import {
   parseApYaml, checkWorldCount, checkProgressionBalancing, checkBlanketTargets,
+  checkBannedGames,
   checkYamlLimits, summarizeLimitFindings,
 } from '../../lib/apYaml';
 import { yamlLimitsForPlayer } from '../../lib/gameLogic';
@@ -78,6 +79,11 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
     () => (yamlText ? checkBlanketTargets(yamlText) : []),
     [yamlText],
   );
+  // Keymaster's Keep and Manuals — also a HARD block (see checkBannedGames).
+  const bannedBlock = useMemo(
+    () => (yamlText ? checkBannedGames(yamlText) : []),
+    [yamlText],
+  );
   const limitFindings = useMemo(
     () => (yamlText ? summarizeLimitFindings(checkYamlLimits(yamlText, yamlLimitsForPlayer(player))) : []),
     [yamlText, player],
@@ -92,7 +98,7 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
     : null;
 
   const canSubmit = (!!resubmit || !!advId) && !!yamlText && !pbBlocked && !countErr
-    && blanketBlock.length === 0
+    && blanketBlock.length === 0 && bannedBlock.length === 0
     && filled.length >= Math.max(1, floor) && filled.length <= MAX_SLOTS && !busy;
 
   const setSlot = (i: number, patch: Partial<DeclaredSlot>) => {
@@ -224,14 +230,19 @@ export default function JoinChallengeForm({ tile, coord, player, uid, freeAdvs, 
       {yamlName && <div className="lb-join-file-name">📎 {yamlName}</div>}
 
       {/* Screening mirrors the casino table's, and must stay in step with it:
-          progression balancing can BLOCK, a blanket target and a wrong game count
-          ALWAYS block, and the settings caps are advisory only — the host grants
+          progression balancing can BLOCK, a banned game, a blanket target and a wrong
+          game count ALWAYS block, and the settings caps are advisory only — the host grants
           exceptions routinely, so an over-cap config must stay submittable. */}
       {countErr && (
         <div className="lb-join-finding reject">
           ⛔ {countErr} Attach a config with exactly {filled.length} game{filled.length === 1 ? '' : 's'}.
         </div>
       )}
+      {bannedBlock.map((f, i) => (
+        <div key={`g${i}`} className="lb-join-finding reject">
+          ⛔ {f.world === 'File' ? '' : `${f.world}: `}{f.message}
+        </div>
+      ))}
       {blanketBlock.map((f, i) => (
         <div key={`b${i}`} className="lb-join-finding reject">⛔ {f.message}</div>
       ))}

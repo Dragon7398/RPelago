@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { AuthProvider } from './contexts/AuthProvider';
 import { GameStateProvider } from './contexts/GameStateProvider';
 import { ToastProvider } from './contexts/ToastProvider';
@@ -20,6 +20,7 @@ import HelpModal from './components/HelpModal';
 import PrivacyModal from './components/PrivacyModal';
 import AdminDashboard from './components/AdminDashboard';
 import ActivityFeed from './components/ActivityFeed';
+import PlayerStatsPage from './components/stats/PlayerStatsPage';
 import KmkBoard from './components/kmk/KmkBoard';
 import { KmkProvider } from './contexts/KmkProvider';
 import AgendaLauncher from './components/agenda/AgendaLauncher';
@@ -43,7 +44,16 @@ function LoadingScreen() {
   );
 }
 
+// Live, so `#stats` links and the browser's Back button switch views without a reload
+// (a reload would drop an alpha tester's draft-season preview).
+const subscribeHash = (cb: () => void) => {
+  window.addEventListener('hashchange', cb);
+  return () => window.removeEventListener('hashchange', cb);
+};
+const useHash = () => useSyncExternalStore(subscribeHash, () => window.location.hash);
+
 function AppContent() {
+  const hash = useHash();
   const [activeTile,   setActiveTile]   = useState<string | null>(null);
   const [loginOpen,    setLoginOpen]    = useState(false);
   const [profileOpen,  setProfileOpen]  = useState(false);
@@ -94,9 +104,12 @@ function AppContent() {
     return tileWarn + missionWarn;
   })() : 0;
 
-  if (window.location.hash === '#admin') return <AdminDashboard />;
+  if (hash === '#admin') return <AdminDashboard />;
 
   if (loading) return <LoadingScreen />;
+
+  // Above both shells, so players reach it from the map and the casino alike.
+  if (hash === '#stats') return <PlayerStatsPage />;
 
   // The ward exists because the board has no town tiles to hang missions and the
   // shop off — which is precisely the condition, so it is the predicate rather

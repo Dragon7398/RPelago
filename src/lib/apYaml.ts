@@ -9,9 +9,9 @@
 //
 // It does NOT judge validity (genre fit, check counts, etc.) — that stays a
 // manual step. The machine checks are "looks outright broken" (parse errors /
-// missing game), "wrong number of worlds" (checkWorldCount), and the three
-// settings screens below. Two of those can hard-block a submit —
-// progression_balancing (checkProgressionBalancing) and an option aimed at the
+// missing game), "wrong number of worlds" (checkWorldCount), a game we don't
+// take at all (checkBannedGames, always a block), and the three settings screens
+// below. Two of those can hard-block a submit — progression_balancing (checkProgressionBalancing) and an option aimed at the
 // universal Everything / Everywhere groups (checkBlanketTargets) — while the
 // per-game caps on inventory / locations / hints (checkYamlLimits) are advisory
 // only, because the host waives those by exception and never these.
@@ -391,6 +391,52 @@ export function checkBlanketTargets(text: string): BlanketFinding[] {
         message:
           `${opt.label}: "${value}" ${opt.verb} ${covers} in the world at once, which is not ` +
           `allowed and cannot be waived. Remove it and name the specific items or locations you want.`,
+      });
+    }
+  });
+
+  return findings;
+}
+
+// ── Banned game screening ───────────────────────────────────────────────────
+//
+// Two kinds of game are disruptive in a normal room and always HARD-BLOCK:
+// Keymaster's Keep, and Manuals (every Manual APworld's game is named
+// `Manual_<Game>_<Author>`, so the prefix identifies them all). The host still
+// runs one now and then, but adds it to the room directly rather than through a
+// player's submission, so there is no exception path here.
+//
+// A weighted `game:` is blocked if ANY option it could roll is banned. This reads
+// the raw field through optionMembers instead of using parseApYaml's candidates,
+// which drop non-numeric weights: a quoted `"50"` must not slip a game past.
+//
+// Like the other blocks this is client-side screening, with no server mirror.
+
+export interface BannedGameFinding {
+  world:   string;      // "World 2" (multi-doc) or "File" (single)
+  game:    string;      // the offending game, as written
+  short:   string;      // badge text — "Manual"
+  message: string;      // human-readable explanation
+}
+
+const BANNED_GAMES: readonly { short: string; label: string; matches: (game: string) => boolean }[] = [
+  { short: 'KMK',    label: "Keymaster's Keep is", matches: g => g === "keymaster's keep" },
+  { short: 'Manual', label: 'Manual games are',    matches: g => g.startsWith('manual_') },
+];
+
+// One finding per banned game per world; a clean world produces none.
+export function checkBannedGames(text: string): BannedGameFinding[] {
+  const findings: BannedGameFinding[] = [];
+
+  forEachWorld(text, (rec, world) => {
+    for (const raw of optionMembers(rec.game)) {
+      const game = raw.trim();
+      const key  = game.toLowerCase().replace(/\s+/g, ' ').replace(/’/g, "'");
+      const ban  = BANNED_GAMES.find(b => b.matches(key));
+      if (!ban) continue;
+      findings.push({
+        world, game, short: ban.short,
+        message: `"${game}" can't be submitted — ${ban.label} not allowed. Choose a different game.`,
       });
     }
   });

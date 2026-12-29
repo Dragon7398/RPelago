@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseApYaml, checkWorldCount, checkProgressionBalancing, checkBlanketTargets, checkYamlLimits, summarizeLimitFindings, RANDOMIZED_GAME, type YamlLimits } from '../../src/lib/apYaml';
+import { parseApYaml, checkWorldCount, checkProgressionBalancing, checkBlanketTargets, checkBannedGames, checkYamlLimits, summarizeLimitFindings, RANDOMIZED_GAME, type YamlLimits } from '../../src/lib/apYaml';
 
 describe('parseApYaml — game resolution', () => {
   it('reads a plain string game', () => {
@@ -332,6 +332,40 @@ describe('checkBlanketTargets', () => {
     expect(caps).toHaveLength(1);
     expect(caps[0].count).toBe(1);
     expect(checkBlanketTargets(text)).toHaveLength(1);
+  });
+});
+
+// ── Banned games ─────────────────────────────────────────────────────────────
+
+describe('checkBannedGames', () => {
+  const shorts = (text: string) => checkBannedGames(text).map(f => f.short);
+
+  it("flags Keymaster's Keep, plain or quoted", () => {
+    expect(shorts("name: P\ngame: Keymaster's Keep\n")).toEqual(['KMK']);
+    expect(shorts('name: P\ngame: "keymaster’s  keep"\n')).toEqual(['KMK']);
+  });
+
+  it('flags any game starting with Manual_', () => {
+    const f = checkBannedGames('name: P\ngame: Manual_SantasGiftBag_Brisbe\n');
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ world: 'File', short: 'Manual', game: 'Manual_SantasGiftBag_Brisbe' });
+  });
+
+  it('matches the prefix only, and only the game line', () => {
+    expect(checkBannedGames('name: P\ngame: Manual Samuel\n')).toEqual([]);
+    expect(checkBannedGames('name: P\ngame: Not_Manual_Thing\n')).toEqual([]);
+    expect(checkBannedGames('name: Manual_Fan\ndescription: Manual_x\ngame: Celeste\n')).toEqual([]);
+  });
+
+  it('flags a weighted game that could roll one, and ignores a zero weight', () => {
+    expect(shorts('name: P\ngame:\n  Celeste: 50\n  Manual_A_B: 1\n')).toEqual(['Manual']);
+    expect(shorts('name: P\ngame:\n  Celeste: 50\n  Manual_A_B: "1"\n')).toEqual(['Manual']);
+    expect(shorts('name: P\ngame:\n  Celeste: 50\n  Manual_A_B: 0\n')).toEqual([]);
+  });
+
+  it('names the offending world in a multi-document file', () => {
+    const f = checkBannedGames("name: A\ngame: Celeste\n---\nname: B\ngame: Keymaster's Keep\n");
+    expect(f.map(x => x.world)).toEqual(['World 2']);
   });
 });
 

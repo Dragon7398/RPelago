@@ -964,6 +964,7 @@ export default function CasinoShell({ onBack }: Props = {}) {
           <div className="rl-nav">
             <button className="rl-navbtn" title="The Games" onClick={() => setModal('games')}>♠</button>
             <button className="rl-navbtn" title="The Floor Report" onClick={() => setModal('feed')}>☷</button>
+            <a className="rl-navbtn" href="#stats" title="Game Stats" aria-label="Game Stats">📊</a>
             {user && <button className="rl-navbtn" title="Profile" onClick={() => setModal('profile')}>☺</button>}
             <button className="rl-navbtn" title="Adventurer's Guide" onClick={() => setHelpOpen(true)}>?</button>
           </div>

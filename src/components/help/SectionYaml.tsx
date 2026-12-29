@@ -55,7 +55,7 @@ export default function SectionYaml({ variant = 'map' }: { variant?: 'map' | 'ca
           <strong>Game eligibility:</strong> Unsupported games are allowed if they are listed as
           allowed for Async or Sync on{' '}
           <a href={DRAGOS_LIST_URL} target="_blank" rel="noopener noreferrer">Drago's list</a>.
-          Manuals and Keymaster's Keep are not allowed.
+          Manuals and Keymaster's Keep are not allowed, and a config containing one can't be submitted.
         </li>
         <li>
           <strong>Meta games</strong> (such as AP Bingo and Autopelago) are allowed, but may be
