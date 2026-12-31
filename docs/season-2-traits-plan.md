@@ -377,7 +377,7 @@ Agile lowers the reward. Weights use the §3a scale (a percentage of the reward)
 | **Venomous** | Traps on in one of your games / every game that has them / every game that has them, set high | +5 / +10 / +15 | Generated |
 | **Chimera** | Binary. No two players may bring the same game | +5 | Generated |
 | **Wounded** (boon) | +1 starting hint / +1 starting item / both | −5 / −10 / −15 | Generated |
-| **Fleeing** | Bonus gold for finishing within 21 / 14 / 10 days | 0. The bonus is the reward: +10 / +20 / +30% gold | Generated |
+| **Fleeing** | Bonus gold for finishing within 14 / 10 / 7 days, fading as the deadline nears | 0. The bonus is the reward: +10 / +20 / +30% gold | Generated |
 | **Scattering** | Some / most / all of your key items are placed outside your world | +5 / +10 / +20 | By hand at first |
 | **Entwined** | One pair, a few items / one pair, many items / two pairs, many items | +10 / +15 / +25 | Elites |
 | **Hivemind** | Binary. At least two players bring the same game and link their items | +5 | Elites |
@@ -444,8 +444,33 @@ caps covers excluded locations only. Not yet applied to §3a or the map plan.
    finish, so they may be elsewhere by then. Proposed: the same players, with their
    adventurers held until both worlds finish, and a one-game second config collected
    at join so nobody waits.
-2. **Fleeing: are 21 / 14 / 10 days right?** They are guesses. Check them against S1
-   and casino completion times.
+2. **Fleeing: approve 14 / 10 / 7 days, and a fading bonus?** Both are proposals based
+   on the numbers below.
+
+### Fleeing: where the deadlines come from
+
+Days from the room link to the last slot's final activity, for the 94 casino tables
+settled by 2026-12-31. None of them had a speed incentive:
+
+| Players | Tables | Median | Within 7 days | 10 | 14 | 21 |
+|---|---|---|---|---|---|---|
+| 2–5 | 54 | 11.9 | 19% | 39% | 65% | 89% |
+| 6 | 19 | 12.4 | 16% | 32% | 68% | 89% |
+| 7–8 | 21 | 19.3 | 14% | 33% | 43% | 52% |
+| All | 94 | 12.6 | 17% | 36% | 61% | 81% |
+
+- **21 days is too generous**: most tables manage it without trying.
+- Tables still running are not counted, so the real times are somewhat longer.
+- Larger groups are slower, and S2 challenges are larger (6–10 for a battle). They
+  also had fewer slots per player in S1 than a casino seat has. Recheck after the
+  first S2 challenges.
+- **S1 has no usable times**: its tiles never recorded when the room opened.
+
+**S1's "Speedrun" tile is the precedent**, and the host reports that players did
+exceptionally well on it. It paid +50 XP and +75 gold within 48 hours, less 10 XP and
+15 gold per further 24 hours, and nothing after 7 days, on a reduced base reward.
+Proposed for Fleeing: the full bonus up to half the deadline, then an even daily drop
+to zero at the deadline. One slow day then costs a little instead of everything.
 
 ---
 
@@ -678,7 +703,7 @@ each needs a decision first.
    reduction both need specifying before `resolveTrait`'s `player` argument does
    anything. The *seam* ships now; the behaviour does not.
 4. **The nine new traits (§3b).** Agreed, with draft levels and weights. Open: who
-   plays Reborn's second world, and Fleeing's deadlines. Blocks: those two traits only,
+   plays Reborn's second world, and approval of Fleeing's deadlines. Blocks: those two traits only,
    but the §3b weights need approval along with item 1.
 
 > **Resolved — the hint blackout stays retired.** Hints-fully-off is gone as a
