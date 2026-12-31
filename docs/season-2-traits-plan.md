@@ -15,6 +15,10 @@ as S1 — so this is a model change plus a rebalance, not new content. The point
 of the exercise is the **framework**: adding traits and tuning difficulty
 becomes data, not code.
 
+> **Added 2026-12-31:** nine new traits are now planned on top of those 16. See
+> [§3b](#3b-new-traits--draft). Everything else in this document describes the
+> original 16.
+
 ---
 
 ## 0. Decisions locked
@@ -357,6 +361,94 @@ Worked examples, with 5 players:
 
 ---
 
+## 3b. New traits — DRAFT
+
+> **STATUS: the nine traits are agreed (2026-12-31). Levels, weights and wording are a
+> first draft, and nothing is built.** Two decisions are still open, see
+> [below](#still-open) and §10 item 4.
+
+These are new content, on top of the 16 traits carried over from S1. They fill two
+gaps: almost nothing in the original roster links players to each other, and only
+Agile lowers the reward. Weights use the §3a scale (a percentage of the reward).
+
+| Trait | Levels | Weight | Used on |
+|---|---|---|---|
+| **Adaptive** | Your slot can't use any of the season's 5 / 10 / 20 most-played games | +5 / +10 / +15 | Generated |
+| **Venomous** | Traps on in one of your games / every game that has them / every game that has them, set high | +5 / +10 / +15 | Generated |
+| **Chimera** | Binary. No two players may bring the same game | +5 | Generated |
+| **Wounded** (boon) | +1 starting hint / +1 starting item / both | −5 / −10 / −15 | Generated |
+| **Fleeing** | Bonus gold for finishing within 21 / 14 / 10 days | 0. The bonus is the reward: +10 / +20 / +30% gold | Generated |
+| **Scattering** | Some / most / all of your key items are placed outside your world | +5 / +10 / +20 | By hand at first |
+| **Entwined** | One pair, a few items / one pair, many items / two pairs, many items | +10 / +15 / +25 | Elites |
+| **Hivemind** | Binary. At least two players bring the same game and link their items | +5 | Elites |
+| **Reborn** | Binary. Finishing the world opens a smaller second one | +25 | Sorcerer, a few Elites |
+
+**Exclusive pairs to add to `EXCLUSIVE_TRAITS`:** Chimera with Hivemind, and Reborn
+with Bifurcated. Scattering should also avoid Sturdy L4–L5 (below), but that depends
+on the level, which the pair list cannot express.
+
+### Rules per trait
+
+- **Adaptive counts this season only** (decided 2026-12-31).
+  - Proposed: only games played at least three times can be banned. The list is
+    short early in the season and grows by itself.
+  - Freeze the list on the tile when it opens, so a game can't become banned while a
+    player is preparing a config.
+  - `tallyGames` (`src/lib/gameStats.ts`) already ranks games, but only on the
+    client. The server needs its own copy to enforce the ban.
+- **Adaptive and Chimera are checked at join and again on resubmit**, or a player
+  could join with one game and swap to a banned one. Proposed: refuse a randomized
+  `game:` on these tiles. Chimera's check must be atomic, since two players can join
+  at the same moment.
+- **Venomous** has no common Archipelago option behind it. Trap settings differ per
+  game, so the host checks it by hand. L1 needs a game that has traps; L2 and L3 do not.
+- **Wounded raises the player's YAML allowance**, through the same limits the
+  companions will use (map plan §2.3). The player picks the hint or item, so the host
+  has no YAML to edit.
+- **Fleeing** counts from the room link (`linkedAt`) to the last slot's final
+  activity, not to the admin's click on Complete. It is only ever a bonus: finishing
+  late costs nothing.
+- **Scattering** uses `non_local_items`, added by the host after submission. L3 can name
+  the `Everything` group; L1 and L2 need item names for each game. Generation can fail
+  when one slot is larger than all the others combined, hence the Sturdy limit.
+- **Entwined** is rolled by the system when the tile locks, like Thief (T3). Each
+  partner's world holds some of the other's key items, placed by the host. The pairs
+  need their own roll field, listed in `TILE_ROLL_FIELDS`. If one partner goes quiet
+  the other is stuck, so it stays on Elites.
+- **Hivemind** uses `item_links`, which only links slots of the same game. It is checked
+  before the host starts the tile, not at join: the first player in has nobody to match.
+
+### Boons in generation
+
+Boons are meant for early tiles and should become rarer later. **The point budget does
+not do that by itself**: a −10 boon makes room for 10 more points of threats, so it
+fits a high-budget area just as easily. Proposed: roll the boon first, with a chance
+set by area. These numbers are placeholders:
+
+| Area | Chance of a boon |
+|---|---|
+| Surface, 1–3 from the Castle | 35% |
+| Surface, further out | 25% |
+| Dungeons | 15% |
+| Tower | 5% |
+
+### Outskirts
+
+**Wounded overlaps "looser caps"**, which already covers starting items and hints at
+−10. Mission limits never overlap a trait (§3a), so one has to give. Proposed: looser
+caps covers excluded locations only. Not yet applied to §3a or the map plan.
+
+### Still open
+
+1. **Reborn: who plays the second world?** Adventurers are freed when their own slots
+   finish, so they may be elsewhere by then. Proposed: the same players, with their
+   adventurers held until both worlds finish, and a one-game second config collected
+   at join so nobody waits.
+2. **Fleeing: are 21 / 14 / 10 days right?** They are guesses. Check them against S1
+   and casino completion times.
+
+---
+
 ## 4. Resolution — and the per-player hook
 
 A single resolver replaces the scattered `{value}` substitution:
@@ -585,6 +677,9 @@ each needs a decision first.
 3. **Equipment ↔ traits (T6).** The fizzle-chance mechanic and per-player level
    reduction both need specifying before `resolveTrait`'s `player` argument does
    anything. The *seam* ships now; the behaviour does not.
+4. **The nine new traits (§3b).** Agreed, with draft levels and weights. Open: who
+   plays Reborn's second world, and Fleeing's deadlines. Blocks: those two traits only,
+   but the §3b weights need approval along with item 1.
 
 > **Resolved — the hint blackout stays retired.** Hints-fully-off is gone as a
 > systemic trait effect, intentionally. Where a specific challenge genuinely
