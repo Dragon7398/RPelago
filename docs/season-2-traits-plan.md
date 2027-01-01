@@ -310,7 +310,7 @@ Results round to the nearest 5. The other choices use the same percentages:
 | Hint cost | +1 per point above 10%, −1 per point below |
 | → City presets | Relaxed −5, Standard +25, Strict +55 |
 | KMK, Manuals, maximum games per player, check limits, meta-game share | 0 |
-| Looser caps on starting items, hints or excluded locations | −10 |
+| Looser cap on excluded locations | −10 |
 | Required genre or theme | +5 |
 
 **Mission limits never overlap a trait.** The creator can raise the maximum number of
@@ -323,7 +323,7 @@ Worked examples, with 5 players:
 | Mission | Modifier | Pays |
 |---|---|---|
 | City: Manuals, Standard, Sturdy L2, Camouflage L1 | +25 +10 +5 = +40% | 140 |
-| City: looser caps, Relaxed, Agile L5 | −10 −5 −15 = −30%, held at −20% | 80 |
+| City: looser excluded cap, Relaxed, Agile L5 | −10 −5 −15 = −30%, held at −20% | 80 |
 | City: KMK, Strict, Enduring L4, Thief L3 | +55 +40 +30 = +125%, held at +100% | 200 |
 | Kingdom: strict settings, Horde L3, Cursed L2, Stunning L2 | +55 +25 +15 +10 = +105%, held at +100% | 300 |
 
@@ -365,7 +365,8 @@ Worked examples, with 5 players:
 
 > **STATUS: the nine traits are agreed (2026-12-31). Levels, weights and wording are a
 > first draft, and nothing is built.** Fleeing's deadlines and who plays Reborn's second
-> world were decided 2027-01-01. The weights still need approval (§10 item 4).
+> world were decided 2027-01-01, along with the other rules below. Only the weights
+> still need approval (§10 item 1).
 
 These are new content, on top of the 16 traits carried over from S1. They fill two
 gaps: almost nothing in the original roster links players to each other, and only
@@ -390,15 +391,16 @@ on the level, which the pair list cannot express.
 ### Rules per trait
 
 - **Adaptive counts this season only** (decided 2026-12-31).
-  - Proposed: only games played at least three times can be banned. The list is
+  - Only games played at least three times can be banned (decided 2027-01-01). The list is
     short early in the season and grows by itself.
   - Freeze the list on the tile when it opens, so a game can't become banned while a
     player is preparing a config.
   - `tallyGames` (`src/lib/gameStats.ts`) already ranks games, but only on the
     client. The server needs its own copy to enforce the ban.
 - **Adaptive and Chimera are checked at join and again on resubmit**, or a player
-  could join with one game and swap to a banned one. Proposed: refuse a randomized
-  `game:` on these tiles. Chimera's check must be atomic, since two players can join
+  could join with one game and swap to a banned one. A randomized
+  `game:` is refused on these tiles (decided 2027-01-01). Working out which games it
+  could roll is possible, but not worth the trouble it causes other players. Chimera's check must be atomic, since two players can join
   at the same moment.
 - **Venomous** has no common Archipelago option behind it. Trap settings differ per
   game, so the host checks it by hand. L1 needs a game that has traps; L2 and L3 do not.
@@ -422,15 +424,15 @@ on the level, which the pair list cannot express.
 - **Reborn keeps the same players, and holds their adventurers until the second world
   finishes** (decided 2027-01-01). Every early release must respect that: the scheduled
   `tickSlotStatuses`, the admin Sync buttons and the admin slot edit all free an
-  adventurer once their slots finish. Proposed: collect a one-game config for the second
-  world at join, so nobody waits for it.
+  adventurer once their slots finish. A one-game config for the second world is
+  collected at join, so nobody waits for it (decided 2027-01-01).
 
 ### Boons in generation
 
 Boons are meant for early tiles and should become rarer later. **The point budget does
 not do that by itself**: a −10 boon makes room for 10 more points of threats, so it
-fits a high-budget area just as easily. Proposed: roll the boon first, with a chance
-set by area. These numbers are placeholders:
+fits a high-budget area just as easily. So the generator rolls the boon first, with
+a chance set by area (decided 2027-01-01):
 
 | Area | Chance of a boon |
 |---|---|
@@ -441,9 +443,9 @@ set by area. These numbers are placeholders:
 
 ### Outskirts
 
-**Wounded overlaps "looser caps"**, which already covers starting items and hints at
-−10. Mission limits never overlap a trait (§3a), so one has to give. Proposed: looser
-caps covers excluded locations only. Not yet applied to §3a or the map plan.
+**The "looser caps" change now covers excluded locations only** (decided 2027-01-01).
+It used to cover starting items and hints too, which Wounded now does, and mission
+limits never overlap a trait (§3a). §3a and the map plan are updated to match.
 
 ### Fleeing: where the deadlines come from
 
@@ -699,8 +701,8 @@ each needs a decision first.
 3. **Equipment ↔ traits (T6).** The fizzle-chance mechanic and per-player level
    reduction both need specifying before `resolveTrait`'s `player` argument does
    anything. The *seam* ships now; the behaviour does not.
-4. **The nine new traits (§3b).** The traits and their rules are agreed. Their draft
-   weights, and the points marked "Proposed", need approval along with item 1.
+4. **The nine new traits (§3b).** The traits and their rules are agreed. Only their
+   draft weights are open, and need approval along with item 1.
 
 > **Resolved — the hint blackout stays retired.** Hints-fully-off is gone as a
 > systemic trait effect, intentionally. Where a specific challenge genuinely

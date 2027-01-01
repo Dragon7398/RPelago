@@ -1994,7 +1994,8 @@ Outskirts missions are created **by players**, in three tiers unlocked by level.
   - allow Manuals;
   - the maximum games per player;
   - the maximum total checks;
-  - looser caps on starting items, hints or excluded locations;
+  - a looser cap on excluded locations (starting items and hints belong to the Wounded
+    trait, see [traits plan §3b](season-2-traits-plan.md#3b-new-traits--draft));
   - the meta-game share, raised from 50% to **at most 75%**;
   - a required genre or theme.
 - **Reward follows the choices.** Large changes, traits and the room-settings
@@ -2047,9 +2048,8 @@ Outskirts missions are created **by players**, in three tiers unlocked by level.
   those off. It can only go down, and never below the players already seated;
   lowering it to that number starts the mission.
 - **Numeric ranges.** Maximum total checks: up to 5,000 (normally 2,000). The
-  minimum stays at 50: Sturdy raises it, and Agile lowers the maximum. Hints,
-  priority and excluded locations: up to 3× the normal cap. Starting items: up to
-  3 (normally 0). Kingdom hint cost: 5–25%.
+  minimum stays at 50: Sturdy raises it, and Agile lowers the maximum. Excluded
+  locations: up to 3× the normal cap. Kingdom hint cost: 5–25%.
 - **A Kingdom allowing both KMK and Manuals** lets each player bring one of each.
 - **Every trait is eligible except Bifurcated**, which splits the world into two
   rooms.
