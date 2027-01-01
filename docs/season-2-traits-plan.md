@@ -364,8 +364,8 @@ Worked examples, with 5 players:
 ## 3b. New traits — DRAFT
 
 > **STATUS: the nine traits are agreed (2026-12-31). Levels, weights and wording are a
-> first draft, and nothing is built.** Two decisions are still open, see
-> [below](#still-open) and §10 item 4.
+> first draft, and nothing is built.** Fleeing's deadlines and who plays Reborn's second
+> world were decided 2027-01-01. The weights still need approval (§10 item 4).
 
 These are new content, on top of the 16 traits carried over from S1. They fill two
 gaps: almost nothing in the original roster links players to each other, and only
@@ -407,7 +407,9 @@ on the level, which the pair list cannot express.
   has no YAML to edit.
 - **Fleeing** counts from the room link (`linkedAt`) to the last slot's final
   activity, not to the admin's click on Complete. It is only ever a bonus: finishing
-  late costs nothing.
+  late costs nothing. Deadlines are 14 / 10 / 7 days, with a fading bonus (decided
+  2027-01-01): the full bonus up to half the deadline, then an even daily drop to zero
+  at the deadline.
 - **Scattering** uses `non_local_items`, added by the host after submission. L3 can name
   the `Everything` group; L1 and L2 need item names for each game. Generation can fail
   when one slot is larger than all the others combined, hence the Sturdy limit.
@@ -417,6 +419,11 @@ on the level, which the pair list cannot express.
   the other is stuck, so it stays on Elites.
 - **Hivemind** uses `item_links`, which only links slots of the same game. It is checked
   before the host starts the tile, not at join: the first player in has nobody to match.
+- **Reborn keeps the same players, and holds their adventurers until the second world
+  finishes** (decided 2027-01-01). Every early release must respect that: the scheduled
+  `tickSlotStatuses`, the admin Sync buttons and the admin slot edit all free an
+  adventurer once their slots finish. Proposed: collect a one-game config for the second
+  world at join, so nobody waits for it.
 
 ### Boons in generation
 
@@ -437,15 +444,6 @@ set by area. These numbers are placeholders:
 **Wounded overlaps "looser caps"**, which already covers starting items and hints at
 −10. Mission limits never overlap a trait (§3a), so one has to give. Proposed: looser
 caps covers excluded locations only. Not yet applied to §3a or the map plan.
-
-### Still open
-
-1. **Reborn: who plays the second world?** Adventurers are freed when their own slots
-   finish, so they may be elsewhere by then. Proposed: the same players, with their
-   adventurers held until both worlds finish, and a one-game second config collected
-   at join so nobody waits.
-2. **Fleeing: approve 14 / 10 / 7 days, and a fading bonus?** Both are proposals based
-   on the numbers below.
 
 ### Fleeing: where the deadlines come from
 
@@ -469,8 +467,7 @@ settled by 2026-12-31. None of them had a speed incentive:
 **S1's "Speedrun" tile is the precedent**, and the host reports that players did
 exceptionally well on it. It paid +50 XP and +75 gold within 48 hours, less 10 XP and
 15 gold per further 24 hours, and nothing after 7 days, on a reduced base reward.
-Proposed for Fleeing: the full bonus up to half the deadline, then an even daily drop
-to zero at the deadline. One slow day then costs a little instead of everything.
+Fleeing borrows its fade, so one slow day costs a little instead of everything.
 
 ---
 
@@ -702,9 +699,8 @@ each needs a decision first.
 3. **Equipment ↔ traits (T6).** The fizzle-chance mechanic and per-player level
    reduction both need specifying before `resolveTrait`'s `player` argument does
    anything. The *seam* ships now; the behaviour does not.
-4. **The nine new traits (§3b).** Agreed, with draft levels and weights. Open: who
-   plays Reborn's second world, and approval of Fleeing's deadlines. Blocks: those two traits only,
-   but the §3b weights need approval along with item 1.
+4. **The nine new traits (§3b).** The traits and their rules are agreed. Their draft
+   weights, and the points marked "Proposed", need approval along with item 1.
 
 > **Resolved — the hint blackout stays retired.** Hints-fully-off is gone as a
 > systemic trait effect, intentionally. Where a specific challenge genuinely
